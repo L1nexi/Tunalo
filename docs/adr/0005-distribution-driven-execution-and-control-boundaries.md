@@ -56,8 +56,8 @@ $$
 
 Engine 形成单轮 `ScheduleResult`，SchedulerState 提交时将它连同轮次、时间和暂停信息放入 `TickTrace`，Scheduler 再通过 tick listener 交给消费者。Trace 保留结果对象，消费者分别读取结果和提交信息，避免在两者上维护重复的属性入口。
 
-三类记录各自回答不同的问题：运行日志记录程序运行、执行结果和异常；Event Log 持久化保存启动、暂停与动作结果等稀疏事件；Tick History 在内存中有界保留逐轮判断，供近期诊断和导出。
+三类记录各自回答不同的问题：运行日志记录程序运行、执行结果和异常；Event Log 持久化保存启动、暂停与动作结果等稀疏事件；Schedule History 在内存中有界保留逐轮判断，供近期诊断和导出。
 
 场景抽样与执行结果的日志由动作记录侧在提交后统一输出，使一次记录同时包含目标和执行结果。执行器保留命令超时、返回码和异常等底层诊断。这样，新增记录字段时可优先使用已有结果，调度模块继续负责形成判断和执行动作。
 
-记录字段与接口以代码和测试为准，入口见 [action_events.py](../../src/core/state/action_events.py)、[scheduler.py](../../src/core/runtime/scheduler.py) 和 [tick_history.py](../../src/ui/tick_history.py)；[日志与历史记录规格](../archived/done/LOGGING_AND_HISTORY_SPEC.md) 保留为 2026-11-15 整理时的记录，其中的本地接口、事件字段和导出入口已随后续提交变化，不再作为依据。tick listener 沿用 [ADR-0006 的替代安排](0006-in-process-events-and-scheduler-consumption.md#弃用原因与替代安排)。
+记录字段与接口以代码和测试为准，入口见 [action_events.py](../../src/core/state/action_events.py)、[scheduler.py](../../src/core/runtime/scheduler.py) 和 [schedule_history.py](../../src/ui/schedule_history.py)；[日志与历史记录规格](../archived/done/LOGGING_AND_HISTORY_SPEC.md) 保留为 2026-11-15 整理时的记录，其中的本地接口、事件字段和导出入口已随后续提交变化，不再作为依据。tick listener 沿用 [ADR-0006 的替代安排](0006-in-process-events-and-scheduler-consumption.md#弃用原因与替代安排)。

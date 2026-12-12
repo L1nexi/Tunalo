@@ -99,11 +99,11 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
     from app.weather_reminder import WeatherReminder
     from core.runtime.profile_manager import ProfileManager
     from core.runtime.scheduler import Scheduler
-    from core.state.tick_history import TickHistoryStore
+    from core.state.schedule_history import ScheduleHistoryStore
     from server.app import build_api_app
     from server.host import APIServer
+    from ui.schedule_history import ScheduleHistoryExporter
     from ui.settings_window import SettingsWindowController
-    from ui.tick_history_export import TickHistoryExporter
     from ui.tray import TrayIcon
     from ui.webview import focus_process_window
 
@@ -113,7 +113,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
         profile_manager=profile_manager,
         event_logger=JsonlEventLogger(data_dir),
     )
-    tick_history = TickHistoryStore()
+    schedule_history = ScheduleHistoryStore()
     api_server = APIServer(
         build_api_app(profile_manager),
         requested_port=api_port,
@@ -137,7 +137,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
             return
 
         scheduler.initialize()
-        scheduler.add_tick_listener(tick_history.update)
+        scheduler.add_tick_listener(schedule_history.update)
 
         tray = TrayIcon(scheduler)
         reminder = WeatherReminder(tray.notify_weather_unavailable)
@@ -147,7 +147,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
             focus=focus_process_window,
         )
         tray.on_show_settings = settings_window.show
-        tray.on_export_tick_history = TickHistoryExporter(tick_history, data_dir, profile_manager).export
+        tray.on_export_schedule_history = ScheduleHistoryExporter(schedule_history, data_dir, profile_manager).export
         scheduler.start()
         tray.run()
     except Exception as exc:

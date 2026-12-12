@@ -6,7 +6,7 @@ from collections import deque
 from core.models.trace import TickTrace
 
 
-class TickHistoryStore:
+class ScheduleHistoryStore:
     def __init__(self, capacity: int = 1200):
         self._lock = threading.Lock()
         self._ticks: deque[TickTrace] = deque(maxlen=capacity)

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import time
-from collections.abc import Mapping, Sequence
-from typing import Any
+from datetime import UTC, datetime
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from app.version import VERSION
 from core.models.context import SunTimesData, WeatherData
 from core.models.scene import SceneCatalogEntry
 from core.models.scheduling import (
@@ -20,6 +22,10 @@ from core.models.scheduling import (
 from core.models.selection import ActivityEvaluation, PolicyEvaluation, SeasonEvaluation, TimeEvaluation, WeatherEvaluation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
+from core.runtime.profile_manager import ProfileManager
+from core.state.schedule_history import ScheduleHistoryStore
+
+_EXPORT_DIRECTORY = "schedule-history"
 
 
 def _round_float(value: float | None, digits: int = 4) -> float | None:
@@ -220,7 +226,7 @@ class TickSnapshotDto(ExportDto):
     act: ActSnapshotDto
 
 
-class TickHistoryDocumentDto(ExportDto):
+class ScheduleHistoryDocumentDto(ExportDto):
     version: str
     ticks: list[TickSnapshotDto]
     scenes: dict[str, SceneCatalogEntry]
@@ -401,15 +407,30 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
     )
 
 
-def build_tick_history_document(
-    traces: Sequence[TickTrace],
-    *,
-    version: str,
-    scenes: Mapping[str, SceneCatalogEntry],
-) -> dict[str, Any]:
-    document = TickHistoryDocumentDto(
-        version=version,
-        ticks=[map_tick_snapshot(trace) for trace in traces],
-        scenes=scenes,
-    )
-    return document.model_dump(mode="json")
+class ScheduleHistoryExporter:
+    """Own writing the retained ticks and the current scene catalog to a file."""
+
+    def __init__(self, store: ScheduleHistoryStore, data_dir: str, profile_manager: ProfileManager) -> None:
+        self._store = store
+        self._data_dir = data_dir
+        self._profile_manager = profile_manager
+
+    def export(self, *, now: datetime | None = None, version: str = VERSION) -> str:
+        """Write all currently retained ticks to a timestamped file.
+
+        Raises:
+            OSError: If the export directory or file cannot be written.
+            TypeError: If a trace carries an unsupported policy evaluation.
+        """
+        profile = self._profile_manager.get_profile()
+        document = ScheduleHistoryDocumentDto(
+            version=version,
+            ticks=[map_tick_snapshot(trace) for trace in self._store.read_window()],
+            scenes=profile.scene_catalog() if profile is not None else {},
+        )
+        exported_at = (now or datetime.now(UTC)).astimezone(UTC)
+        directory = Path(self._data_dir) / _EXPORT_DIRECTORY
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{_EXPORT_DIRECTORY}-{exported_at.strftime('%Y%m%dT%H%M%S.%fZ')}.json"
+        path.write_text(json.dumps(document.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        return str(path)

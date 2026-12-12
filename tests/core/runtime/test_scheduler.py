@@ -26,7 +26,7 @@ from core.models.weather import WeatherType
 from core.runtime.engine import Engine
 from core.runtime.profile_manager import ProfileManager
 from core.runtime.scheduler import Scheduler
-from core.state.tick_history import TickHistoryStore
+from core.state.schedule_history import ScheduleHistoryStore
 
 
 @pytest.mark.parametrize("returncode", [0, 1])
@@ -90,7 +90,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
     monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
 
     event_logger = JsonlEventLogger(str(tmp_path))
-    history = TickHistoryStore()
+    history = ScheduleHistoryStore()
     observed: list[tuple[TickTrace, str, int]] = []
 
     def observe(trace: TickTrace) -> None:

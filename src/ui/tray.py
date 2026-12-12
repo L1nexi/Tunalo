@@ -162,7 +162,7 @@ class TrayIcon:
         self.scheduler = scheduler
         self._last_paused_state = scheduler.paused
         self.on_show_settings: Callable[[], None] | None = None
-        self.on_export_tick_history: Callable[[], str] | None = None
+        self.on_export_schedule_history: Callable[[], str] | None = None
         # Let the scheduler notify us when a timed pause auto-expires.
         self.scheduler.on_auto_resume = self._sync_icon
         self.icon = pystray.Icon(
@@ -262,11 +262,11 @@ class TrayIcon:
         if self.on_show_settings:
             self.on_show_settings()
 
-    def _on_export_tick_history(self, icon, item):
-        if self.on_export_tick_history is None:
+    def _on_export_schedule_history(self, icon, item):
+        if self.on_export_schedule_history is None:
             return
         try:
-            path = self.on_export_tick_history()
+            path = self.on_export_schedule_history()
         except Exception:
             logger.exception("Failed to export recent schedule history")
             return
@@ -380,9 +380,9 @@ class TrayIcon:
                 visible=lambda item: self.on_show_settings is not None,
             ),
             pystray.MenuItem(
-                t("tick_history_export"),
-                self._on_export_tick_history,
-                visible=lambda item: self.on_export_tick_history is not None,
+                t("schedule_history_export"),
+                self._on_export_schedule_history,
+                visible=lambda item: self.on_export_schedule_history is not None,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(t("open_logs"), self._on_open_logs),

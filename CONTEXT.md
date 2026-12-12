@@ -112,10 +112,11 @@ _避免使用_: Active Scenes
 
 ## 诊断记录
 
-**Tick History**:
-近期、密集、仅在内存中有界保留的逐 Tick 调度记录，用于解释 Scheduler 的近期判断。
-_避免使用_: Event Log
+**Schedule History**:
+近期、仅在内存中有界保留的逐 Tick 调度记录，通过托盘导出，用于解释 Scheduler 的近期判断。
+_可接受别名_: 调度记录、近期调度记录
+_避免使用_: Event Log、Tick History
 
 **Event Log**:
 持久化保存启动、暂停、播单变化和执行失败等稀疏运行事件的记录，不包含每个 Tick 的完整过程。
-_避免使用_: Tick History
+_避免使用_: Schedule History

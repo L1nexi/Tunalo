@@ -44,7 +44,7 @@ _ZH: dict[str, str] = {
     "startup_profile_version_error": ("配置文件版本不兼容。\n\n当前配置版本：{version} ，可用版本： {supported_version} 。\n\n配置文件：{path}"),
     "setup_title": "Tunalo 设置",
     "settings_show": "设置",
-    "tick_history_export": "导出近期调度记录",
+    "schedule_history_export": "导出近期调度记录",
 }
 
 _EN: dict[str, str] = {
@@ -90,7 +90,7 @@ _EN: dict[str, str] = {
     ),
     "setup_title": "Tunalo Setup",
     "settings_show": "Settings",
-    "tick_history_export": "Export recent schedule history",
+    "schedule_history_export": "Export recent schedule history",
 }
 
 _TRANSLATIONS: dict[Lang, dict[str, str]] = {

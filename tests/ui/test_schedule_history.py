@@ -30,8 +30,8 @@ from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.policies.weather import WeatherPolicy
 from core.runtime.profile_manager import ProfileManager
-from core.state.tick_history import TickHistoryStore
-from ui.tick_history_export import TickHistoryExporter
+from core.state.schedule_history import ScheduleHistoryStore
+from ui.schedule_history import ScheduleHistoryExporter
 
 LOCAL_WE_CONFIG = "C:/Users/Someone/AppData/Roaming/Wallpaper Engine/config.json"
 WEATHER_SOURCE = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -190,10 +190,10 @@ def profile_manager(tmp_path: Path) -> ProfileManager:
 
 
 def exported_ticks(tmp_path: Path, traces: list[TickTrace]) -> dict[str, Any]:
-    store = TickHistoryStore()
+    store = ScheduleHistoryStore()
     for trace in traces:
         store.update(trace)
-    path = TickHistoryExporter(store, str(tmp_path), profile_manager(tmp_path)).export(version="1.2.3")
+    path = ScheduleHistoryExporter(store, str(tmp_path), profile_manager(tmp_path)).export(version="1.2.3")
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
@@ -203,19 +203,19 @@ def exported(tmp_path: Path) -> dict[str, Any]:
 
 
 def test_export_writes_an_empty_window_without_a_profile(tmp_path: Path) -> None:
-    path = TickHistoryExporter(TickHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path))).export(version="1.2.3")
+    path = ScheduleHistoryExporter(ScheduleHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path))).export(version="1.2.3")
 
     assert json.loads(Path(path).read_text(encoding="utf-8")) == {"version": "1.2.3", "ticks": [], "scenes": {}}
 
 
 def test_export_ends_the_file_with_a_newline(tmp_path: Path) -> None:
-    path = TickHistoryExporter(TickHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path))).export()
+    path = ScheduleHistoryExporter(ScheduleHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path))).export()
 
     assert Path(path).read_text(encoding="utf-8").endswith("\n")
 
 
 def test_export_writes_a_timestamped_file_under_the_data_directory(tmp_path: Path) -> None:
-    store = TickHistoryStore()
+    store = ScheduleHistoryStore()
     store.update(
         TickTrace(
             tick_id=7,
@@ -243,11 +243,11 @@ def test_export_writes_a_timestamped_file_under_the_data_directory(tmp_path: Pat
             ),
         )
     )
-    exporter = TickHistoryExporter(store, str(tmp_path), ProfileManager(str(tmp_path)))
+    exporter = ScheduleHistoryExporter(store, str(tmp_path), ProfileManager(str(tmp_path)))
 
     path = exporter.export(now=datetime(2026, 9, 5, 1, 2, 3, 456789, tzinfo=UTC))
 
-    assert path == str(tmp_path / "tick-history" / "tick-history-20260905T010203.456789Z.json")
+    assert path == str(tmp_path / "schedule-history" / "schedule-history-20260905T010203.456789Z.json")
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     assert payload["ticks"][0]["summary"]["tick_id"] == 7
     assert payload["ticks"][0]["think"]["decision"]["mode"] == "normal"
@@ -312,15 +312,15 @@ def test_export_shows_when_a_timed_pause_ends(exported: dict[str, Any]) -> None:
 
 
 def test_export_keeps_local_paths_the_location_and_the_weather_source_out_of_the_file(tmp_path: Path) -> None:
-    store = TickHistoryStore()
+    store = ScheduleHistoryStore()
     store.update(rejected_manual_apply())
-    path = TickHistoryExporter(store, str(tmp_path), profile_manager(tmp_path)).export()
+    path = ScheduleHistoryExporter(store, str(tmp_path), profile_manager(tmp_path)).export()
 
     content = Path(path).read_text(encoding="utf-8")
     assert [private for private in (LOCAL_WE_CONFIG, "C:/fixture/wallpaper64.exe", "31.23", "121.47", WEATHER_SOURCE) if private in content] == []
 
 
-def test_tick_history_projects_scene_identity_and_target_playlist(tmp_path: Path) -> None:
+def test_history_projects_scene_identity_and_target_playlist(tmp_path: Path) -> None:
     tick = exported_ticks(
         tmp_path,
         [

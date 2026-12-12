@@ -85,7 +85,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 
 - `scheduler.py`：定义调度器的运行时状态，提供状态流转方法。
 - `persisted.py`：定义需跨进程持久化的调度器状态。
-- `tick_history.py`：定义最近窗口的 tick 历史，用于导出分析。
+- `schedule_history.py`：定义最近窗口的调度历史，用于导出分析。
 - `action_events.py`：按事件类型记录并导出调度器动作。
 
 ### server/
