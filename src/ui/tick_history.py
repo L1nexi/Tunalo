@@ -8,9 +8,8 @@ from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
 from app.version import VERSION
-from configurations.profile import Profile
 from core.models.context import SunTimesData, WeatherData
-from core.models.scene import Scenes
+from core.models.scene import SceneCatalogEntry, Scenes
 from core.models.scheduling import (
     Action,
     Blocker,
@@ -246,17 +245,11 @@ class TickSnapshotDto(ApiDto):
     act: ActSnapshotDto
 
 
-class SceneMetaDto(ApiDto):
-    name: str
-    playlist: str
-    associations: dict[str, list[str]]
-
-
 class TickWindowResponseDto(ApiDto):
     version: str
     live_tick_id: int | None
     ticks: list[TickSnapshotDto]
-    scenes: dict[str, SceneMetaDto]
+    scenes: dict[str, SceneCatalogEntry]
 
 
 def _scene_ref(scene_id: str) -> SceneRefDto:
@@ -473,24 +466,11 @@ def build_tick_snapshot(trace: TickTrace) -> dict[str, Any]:
     return snapshot.model_dump(mode="json", by_alias=True)
 
 
-def map_scene_catalog(profile: Profile | None) -> dict[str, SceneMetaDto]:
-    if profile is None:
-        return {}
-    return {
-        scene_id: SceneMetaDto(
-            name=scene.name,
-            playlist=scene.playlist,
-            associations=scene.associations.plain_groups(),
-        )
-        for scene_id, scene in profile.scenes.items()
-    }
-
-
 def build_tick_window_response(
     window: TickHistoryWindow,
     *,
     version: str = VERSION,
-    scenes: Mapping[str, SceneMetaDto] | None = None,
+    scenes: Mapping[str, SceneCatalogEntry] | None = None,
 ) -> dict[str, Any]:
     response = TickWindowResponseDto(
         version=version,

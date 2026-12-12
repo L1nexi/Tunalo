@@ -103,8 +103,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
     from server.app import build_api_app
     from server.host import APIServer
     from ui.settings_window import SettingsWindowController
-    from ui.tick_history import map_scene_catalog
-    from ui.tick_history_export import export_tick_history
+    from ui.tick_history_export import TickHistoryExporter
     from ui.tray import TrayIcon
     from ui.webview import focus_process_window
 
@@ -148,11 +147,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
             focus=focus_process_window,
         )
         tray.on_show_settings = settings_window.show
-        tray.on_export_tick_history = lambda: export_tick_history(
-            tick_history,
-            os.path.join(data_dir, "tick-history"),
-            scenes=map_scene_catalog(profile_manager.get_profile()),
-        )
+        tray.on_export_tick_history = TickHistoryExporter(tick_history, data_dir, profile_manager).export
         scheduler.start()
         tray.run()
     except Exception as exc:

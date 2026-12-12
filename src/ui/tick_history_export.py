@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from app.version import VERSION
-from core.state.tick_history import TickHistoryStore, TickHistoryWindow
-from ui.tick_history import SceneMetaDto, build_tick_window_response
+from core.runtime.profile_manager import ProfileManager
+from core.state.tick_history import TickHistoryStore
+from ui.tick_history import build_tick_window_response
 
 _REDACTED = "[REDACTED]"
 _SENSITIVE_KEYS = {
@@ -20,20 +20,40 @@ _SENSITIVE_KEYS = {
     "lon",
     "longitude",
 }
+_EXPORT_DIRECTORY = "tick-history"
 
 
-class TickHistoryJsonFormatter:
-    @staticmethod
-    def format(window: TickHistoryWindow, *, version: str = VERSION, scenes: Mapping[str, SceneMetaDto] | None = None) -> str:
-        """Format one Tick History window as JSON.
+class TickHistoryExporter:
+    """Own writing the retained ticks and the current scene catalog to a file."""
+
+    def __init__(self, store: TickHistoryStore, data_dir: str, profile_manager: ProfileManager) -> None:
+        self._store = store
+        self._data_dir = data_dir
+        self._profile_manager = profile_manager
+
+    def export(self, *, now: datetime | None = None, version: str = VERSION) -> str:
+        """Write all currently retained ticks to a timestamped file.
 
         Raises:
-            TypeError: If a trace contains an unsupported value.
+            OSError: If the export directory or file cannot be written.
+            TypeError: If a trace carries an unsupported policy evaluation.
         """
-
-        payload = build_tick_window_response(window, version=version, scenes=scenes)
-        redacted = redact_tick_history_payload(payload)
-        return json.dumps(redacted, ensure_ascii=False, indent=2) + "\n"
+        profile = self._profile_manager.get_profile()
+        payload = build_tick_window_response(
+            self._store.read_window(),
+            version=version,
+            scenes=profile.scene_catalog() if profile is not None else {},
+        )
+        exported_at = (now or datetime.now(UTC)).astimezone(UTC)
+        directory = Path(self._data_dir) / _EXPORT_DIRECTORY
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"tick-history-{exported_at.strftime('%Y%m%dT%H%M%S.%fZ')}.json"
+        path.write_text(
+            json.dumps(redact_tick_history_payload(payload), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        return str(path)
 
 
 def redact_tick_history_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -48,31 +68,3 @@ def _redact_value(value: Any) -> Any:
     if isinstance(value, list):
         return [_redact_value(item) for item in value]
     return value
-
-
-def export_tick_history(
-    store: TickHistoryStore,
-    output_dir: str,
-    *,
-    now: datetime | None = None,
-    version: str = VERSION,
-    scenes: Mapping[str, SceneMetaDto] | None = None,
-) -> str:
-    """Write all currently retained ticks to a timestamped file.
-
-    Raises:
-        OSError: If the output directory or dump file cannot be written.
-        TypeError: If a trace cannot be represented by the formatter.
-    """
-
-    exported_at = (now or datetime.now(UTC)).astimezone(UTC)
-    filename = f"tick-history-{exported_at.strftime('%Y%m%dT%H%M%S.%fZ')}.json"
-    directory = Path(output_dir)
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / filename
-    path.write_text(
-        TickHistoryJsonFormatter.format(store.read_window(), version=version, scenes=scenes),
-        encoding="utf-8",
-        newline="\n",
-    )
-    return str(path)

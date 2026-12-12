@@ -3,10 +3,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pydantic import BaseModel, ConfigDict
+
 
 @dataclass(frozen=True)
 class SceneBinding:
     playlist: str
+
+
+class SceneCatalogEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    playlist: str
+    associations: dict[str, list[str]]
 
 
 class Scenes:

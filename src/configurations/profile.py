@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.models.activity_target import normalize_match_text, normalize_process_name
 from core.models.association import Association
+from core.models.scene import SceneCatalogEntry
 from core.models.selection import ContextVariable
 
 
@@ -84,3 +85,9 @@ class Profile(ProfileModel):
     matching: MatchingProfile = Field(default_factory=MatchingProfile)
     disturbance: DisturbanceProfile = Field(default_factory=DisturbanceProfile)
     activity: ActivityProfile | None = None
+
+    def scene_catalog(self) -> dict[str, SceneCatalogEntry]:
+        return {
+            scene_id: SceneCatalogEntry(name=scene.name, playlist=scene.playlist, associations=scene.associations.plain_groups())
+            for scene_id, scene in self.scenes.items()
+        }
