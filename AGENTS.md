@@ -90,7 +90,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 
 ### server/
 
-- `app.py`： Bottle 应用组合根与健康检查、Tick History 路由
+- `app.py`： Bottle 应用组合根与健康检查
 - `routes/profile.py|profile_support.py`：业务逻辑路由
 
 ## 编码风格与命名约定

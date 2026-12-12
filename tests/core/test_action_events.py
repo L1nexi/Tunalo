@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from app.event_logger import JsonlEventLogger
 from core.models.context import Context, WeatherData
@@ -120,6 +123,18 @@ def test_failed_action_event_records_the_same_tick_details_and_why_it_failed(tmp
     ]
 
     assert (failed["type"], failed["data"]) == ("actuation_failed", {**applied["data"], "tick_id": 2, "error": "playlist_not_found"})
+
+
+@pytest.mark.parametrize("action", [Action.NOOP, Action.PAUSE])
+def test_ticks_without_an_application_write_no_action_event(tmp_path: Path, action: Action) -> None:
+    attempted = manual_apply(tick_id=1, executed=False)
+    unapplied = replace(
+        attempted,
+        schedule=replace(attempted.schedule, decision=replace(attempted.schedule.decision, action=action), action=ActionResult()),
+    )
+    ActionEventWriter(JsonlEventLogger(str(tmp_path))).on_tick(unapplied)
+
+    assert next(tmp_path.glob("events-*.jsonl"), None) is None
 
 
 def test_action_events_keep_the_local_we_config_path_and_the_weather_source_out_of_the_log(tmp_path: Path) -> None:

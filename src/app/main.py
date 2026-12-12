@@ -116,7 +116,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
     )
     tick_history = TickHistoryStore()
     api_server = APIServer(
-        build_api_app(tick_history, profile_manager),
+        build_api_app(profile_manager),
         requested_port=api_port,
     )
 

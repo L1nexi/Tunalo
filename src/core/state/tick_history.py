@@ -24,10 +24,6 @@ class TickHistoryStore:
             self._ticks.append(trace)
             self._live_tick_id = trace.tick_id
 
-    def read_window(self, count: int | None = None) -> TickHistoryWindow:
+    def read_window(self) -> TickHistoryWindow:
         with self._lock:
-            items = tuple(self._ticks)
-            live_tick_id = self._live_tick_id
-            if count is not None:
-                items = items[-count:]
-        return TickHistoryWindow(live_tick_id=live_tick_id, traces=items)
+            return TickHistoryWindow(live_tick_id=self._live_tick_id, traces=tuple(self._ticks))
