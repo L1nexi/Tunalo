@@ -103,6 +103,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
     from server.app import build_api_app
     from server.host import APIServer
     from ui.settings_window import SettingsWindowController
+    from ui.tick_history import map_scene_catalog
     from ui.tick_history_export import export_tick_history
     from ui.tray import TrayIcon
     from ui.webview import focus_process_window
@@ -150,6 +151,7 @@ def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -
         tray.on_export_tick_history = lambda: export_tick_history(
             tick_history,
             os.path.join(data_dir, "tick-history"),
+            scenes=map_scene_catalog(profile_manager.get_profile()),
         )
         scheduler.start()
         tray.run()

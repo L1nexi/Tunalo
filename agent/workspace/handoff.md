@@ -1,27 +1,30 @@
 # 工作交接
 
-更新时间：2026-11-21。分支：`dev`。本轮改动已由用户确认改动面，按单 commit 交付。
+更新时间：2026-12-13。分支：`dev`。本轮改动按三个 commit 交付，每个 commit 经用户审阅后提交。
 
 ## 当前任务
 
-修复天气更新超时提醒在系统休眠后的误报。提醒器原先按实际经过的时间累计「未成功更新」时长；调度器在 Modern Standby 期间被冻结后，醒来后的第一个 Tick 会把整段休眠计入，网络已经恢复时也会弹通知。
+可观测性补强。对本机 v0.13.0 在 2026 年 12 月的运行日志诊断后，发现若干调度行为缺少解释所需的记录字段。本轮先补齐记录，后续再推进调度阈值与模型调参。记录字段已全部补齐，没有仍在推进的工作。
+
+对应提交：`3b456ef` 补核心模型与运行事实，`fb09853` 补 Event Log 与运行日志，Tick History 契约与导出随包含本文件的提交交付。没有其他未提交改动。
 
 ## 本轮完成
 
-- [src/app/weather_reminder.py](../../src/app/weather_reminder.py) 新增 `WEATHER_REMINDER_SUSPENSION_GAP_SECONDS = 60.0`。相邻 Tick 间隔超过 60 秒时视为进程未运行，不计入监测时长；提醒器改用来源指纹和最近成功时间组成键，键变化时清零累计。触发阈值由 `WEATHER_REMINDER_AFTER_HOURS = 2` 派生，通知回调传入这个小时常量，不再传实际持续时长。
-- [src/ui/tray.py](../../src/ui/tray.py) 的 `notify_weather_unavailable(hours: int)` 用传入的小时数格式化通知文案；[tests/ui/test_weather_notification.py](../../tests/ui/test_weather_notification.py) 同步改为传入 `2`。
-- [tests/app/test_weather_reminder.py](../../tests/app/test_weather_reminder.py) 现有 4 个用例改为按 1 秒 Tick 喂入；新增休眠空档用例：先累计 1000 秒，跨过 48000 秒空档，再累计 6200 秒后触发。
-- [WEATHER_REMINDER_SPEC.md](../../docs/archived/done/WEATHER_REMINDER_SPEC.md) 的行为、接口与验收已同步；[CHANGELOG.md](../../CHANGELOG.md) 增加 `[Unreleased]` 的 Fixed 条目。
+- 调度结果（`3b456ef`）：[scheduling.py](../../src/core/models/scheduling.py) 的 `ScheduleResult` 以 `mode_evaluation` 取代 `mode`，同时携带 Wallpaper Engine 实际播放状态；`ActionResult` 带失败错误码，`Selection` 带各上下文变量的预算份额，`ActivityDetails` 带活动窗口内各类别的观测槽数。
+- Event Log 与运行日志（`fb09853`）：`start` 事件带版本号和脱敏后的运行配置，配置热更新后写 `profile_updated` 事件；场景应用的成功与失败事件共用一组字段，带场景池、选择依据、择时、防打扰、天气和实际播放状态，失败时带错误码。启动日志带版本号，天气更新超时发出通知时写一条警告。入口见 [action_events.py](../../src/core/state/action_events.py)、[scheduler.py](../../src/core/runtime/scheduler.py) 和 [runtime_models.py](../../src/configurations/runtime_models.py)。
+- Tick History（本提交）：`GET /api/tick-history` 与托盘导出带版本号和场景目录，每轮补充实际播放状态、失败原因、变量预算份额、活动观测计数、天气最近成功时间和定时暂停截止时间。入口见 [tick_history.py](../../src/ui/tick_history.py) 和 [tick_history_export.py](../../src/ui/tick_history_export.py)。
+
+三类记录都不写入本机 Wallpaper Engine 配置路径、经纬度和天气来源指纹。本轮按用户意见不新增规格；归档的[日志与历史记录规格](../../docs/archived/done/LOGGING_AND_HISTORY_SPEC.md) 没有随本轮更新，其中事件字段以代码和测试为准。
 
 ## 测试与验证
 
-- `.\scripts\test.ps1 tests/app/test_weather_reminder.py tests/ui/test_weather_notification.py -q`：7 项通过。
-- `.\scripts\test.ps1 -q`：429 项通过，14 项默认跳过（调参集成测试）。
+- `.\scripts\test.ps1 -q`：456 项通过，14 项调参集成测试默认不选入。
 - `.\.venv\Scripts\python.exe -m ruff check .`：通过。
-- `.\.venv\Scripts\python.exe -m ruff format --check .`：101 个文件已格式化。
+- `.\.venv\Scripts\python.exe -m ruff format --check .`：105 个 Python 文件已格式化。
 
-未在真实休眠唤醒场景复测。本机电源状态为 Modern Standby（S0 低电量待机）；日志中已有进程被冻结、调度器长时间没有 Tick 的记录，本次改动按这一现象设计。
+未在真实 Wallpaper Engine 上运行，也未启动完整应用。执行错误码、事件写入和新字段只在测试里经过真实调度循环或直接调用接口验证；`main()` 的启动日志一行没有测试覆盖。
 
 ## 后续事项
 
-- 下一次实际待机唤醒后，确认托盘不再出现误报，并检查日志里 `Weather fetch failed` 与成功获取之间的间隔。
+- 用新字段重新诊断 2026 年 12 月的调度行为，再推进调度阈值与模型调参。
+- Tick History 的场景目录取自当前 Profile。配置变更后，历史轮次里已删除的场景 ID 没有目录项。

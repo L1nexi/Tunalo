@@ -49,6 +49,9 @@ class Association(Mapping[ContextVariable, frozenset[SemanticItem]]):
     def __len__(self) -> int:
         return len(self._groups)
 
+    def plain_groups(self) -> dict[str, list[str]]:
+        return {variable.value: sorted(item.value for item in items) for variable, items in self._groups.items()}
+
     @classmethod
     def __get_pydantic_core_schema__(cls, _source_type: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
         def from_groups(groups: dict[ContextVariable, frozenset[SemanticItem]]) -> Association:

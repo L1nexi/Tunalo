@@ -1,14 +1,25 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from app.version import VERSION
+from configurations.profile import Profile
 from core.models.context import SunTimesData, WeatherData
 from core.models.scene import Scenes
-from core.models.scheduling import Action, Blocker, DecisionMode, DisturbanceEvaluation, TimingEvaluation
+from core.models.scheduling import (
+    Action,
+    Blocker,
+    DecisionMode,
+    DisturbanceEvaluation,
+    FactualPlaylistState,
+    FactualPlaylistStatus,
+    TimingEvaluation,
+)
 from core.models.selection import ActivityEvaluation, PolicyEvaluation, SeasonEvaluation, TimeEvaluation, WeatherEvaluation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
@@ -61,6 +72,7 @@ class CpuSnapshotDto(ApiDto):
 class WeatherSnapshotDto(ApiDto):
     available: bool
     type: WeatherType | None
+    last_success_at: float | None
 
 
 class SunTimesSnapshotDto(ApiDto):
@@ -81,6 +93,7 @@ class ActivityDetailsDto(ApiDto):
     matched_tag: str | None
     window_title: str
     process: str
+    observation_counts: dict[str, int]
 
 
 class TimeDetailsDto(ApiDto):
@@ -159,10 +172,18 @@ class SceneRefDto(ApiDto):
     id: str
 
 
+class FactualPlaylistDto(ApiDto):
+    status: FactualPlaylistStatus
+    playlist: str | None
+    issue: str | None
+
+
 class ActionDecisionDto(ApiDto):
     mode: DecisionMode
+    factual_playlist: FactualPlaylistDto
     action: Action
     executed: bool
+    error: str | None
     active_scenes: list[SceneRefDto]
     target_scenes: list[SceneRefDto]
     candidate_scenes: list[SceneRefDto]
@@ -179,6 +200,7 @@ class SelectionExplanationDto(ApiDto):
     reason: str
     selected_tier: int | None
     sources: list[str]
+    variable_budgets: dict[str, float]
     excluded_scenes: dict[str, list[str]]
 
 
@@ -212,6 +234,7 @@ class TickSummaryDto(ApiDto):
     candidate_scenes: list[SceneRefDto]
     action: Action
     paused: bool
+    pause_until: float
     executed: bool
     has_event: bool
 
@@ -223,9 +246,17 @@ class TickSnapshotDto(ApiDto):
     act: ActSnapshotDto
 
 
+class SceneMetaDto(ApiDto):
+    name: str
+    playlist: str
+    associations: dict[str, list[str]]
+
+
 class TickWindowResponseDto(ApiDto):
+    version: str
     live_tick_id: int | None
     ticks: list[TickSnapshotDto]
+    scenes: dict[str, SceneMetaDto]
 
 
 def _scene_ref(scene_id: str) -> SceneRefDto:
@@ -243,6 +274,10 @@ def _playlist_ref(playlist: str | None) -> PlaylistRefDto | None:
     return PlaylistRefDto(name=normalized_playlist)
 
 
+def _factual_playlist(state: FactualPlaylistState) -> FactualPlaylistDto:
+    return FactualPlaylistDto(status=state.status, playlist=_playlist_or_none(state.playlist), issue=state.issue)
+
+
 def _salience_values(values: dict[str, float]) -> list[SemanticSalienceDto]:
     return [SemanticSalienceDto(item=item, value=_round_float(value)) for item, value in _sorted_tag_items(values)]
 
@@ -252,10 +287,12 @@ def _weather_snapshot(weather: WeatherData | None) -> WeatherSnapshotDto:
         return WeatherSnapshotDto(
             available=False,
             type=None,
+            last_success_at=None,
         )
     return WeatherSnapshotDto(
         available=weather.type is not None,
         type=weather.type,
+        last_success_at=weather.last_success_at,
     )
 
 
@@ -294,6 +331,7 @@ def _policy_snapshot(policy: PolicyEvaluation) -> EvaluationDto:
                 matched_tag=policy.details.matched_tag,
                 window_title=policy.details.window_title,
                 process=policy.details.process,
+                observation_counts=policy.details.observation_counts,
             ),
         )
     if isinstance(policy, TimeEvaluation):
@@ -375,6 +413,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             candidate_scenes=candidate_scene_refs,
             action=decision.action,
             paused=trace.paused,
+            pause_until=trace.pause_until,
             executed=action.executed,
             has_event=has_event,
         ),
@@ -396,6 +435,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
                 reason=selection.reason,
                 selected_tier=selection.selected_tier,
                 sources=selection.sources,
+                variable_budgets={variable: _round_float(budget) for variable, budget in selection.variable_budgets.items()},
                 excluded_scenes={scene_id: sorted(items) for scene_id, items in selection.excluded_scenes.items()},
             ),
             policies=[_policy_snapshot(policy) for policy in selection.policy_evaluations],
@@ -405,8 +445,10 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             ),
             decision=ActionDecisionDto(
                 mode=schedule.mode_evaluation.mode,
+                factual_playlist=_factual_playlist(schedule.mode_evaluation.factual_playlist),
                 action=decision.action,
                 executed=action.executed,
+                error=action.error,
                 active_scenes=active_scene_refs,
                 target_scenes=target_refs,
                 candidate_scenes=action_candidate_scene_refs,
@@ -431,9 +473,29 @@ def build_tick_snapshot(trace: TickTrace) -> dict[str, Any]:
     return snapshot.model_dump(mode="json", by_alias=True)
 
 
-def build_tick_window_response(window: TickHistoryWindow) -> dict[str, Any]:
+def map_scene_catalog(profile: Profile | None) -> dict[str, SceneMetaDto]:
+    if profile is None:
+        return {}
+    return {
+        scene_id: SceneMetaDto(
+            name=scene.name,
+            playlist=scene.playlist,
+            associations=scene.associations.plain_groups(),
+        )
+        for scene_id, scene in profile.scenes.items()
+    }
+
+
+def build_tick_window_response(
+    window: TickHistoryWindow,
+    *,
+    version: str = VERSION,
+    scenes: Mapping[str, SceneMetaDto] | None = None,
+) -> dict[str, Any]:
     response = TickWindowResponseDto(
+        version=version,
         live_tick_id=window.live_tick_id,
         ticks=[map_tick_snapshot(trace) for trace in window.traces],
+        scenes=scenes or {},
     )
     return response.model_dump(mode="json", by_alias=True)

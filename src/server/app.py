@@ -9,7 +9,7 @@ from core.state.tick_history import TickHistoryStore
 from server.routes.profile import register_profile_routes
 from server.routes.profile_support import register_profile_support_routes
 from server.spa import register_spa_routes
-from ui.tick_history import build_tick_window_response
+from ui.tick_history import build_tick_window_response, map_scene_catalog
 
 
 def build_api_app(
@@ -30,7 +30,7 @@ def build_api_app(
             return json.dumps({"error": "invalid_count"})
 
         window = tick_history.read_window(count)
-        payload = build_tick_window_response(window)
+        payload = build_tick_window_response(window, scenes=map_scene_catalog(profile_manager.get_profile()))
         bottle.response.content_type = "application/json; charset=utf-8"
         return json.dumps(payload)
 

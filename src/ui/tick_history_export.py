@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.version import VERSION
 from core.state.tick_history import TickHistoryStore, TickHistoryWindow
-from ui.tick_history import build_tick_window_response
+from ui.tick_history import SceneMetaDto, build_tick_window_response
 
 _REDACTED = "[REDACTED]"
 _SENSITIVE_KEYS = {
@@ -22,14 +24,14 @@ _SENSITIVE_KEYS = {
 
 class TickHistoryJsonFormatter:
     @staticmethod
-    def format(window: TickHistoryWindow) -> str:
+    def format(window: TickHistoryWindow, *, version: str = VERSION, scenes: Mapping[str, SceneMetaDto] | None = None) -> str:
         """Format one Tick History window as JSON.
 
         Raises:
             TypeError: If a trace contains an unsupported value.
         """
 
-        payload = build_tick_window_response(window)
+        payload = build_tick_window_response(window, version=version, scenes=scenes)
         redacted = redact_tick_history_payload(payload)
         return json.dumps(redacted, ensure_ascii=False, indent=2) + "\n"
 
@@ -53,6 +55,8 @@ def export_tick_history(
     output_dir: str,
     *,
     now: datetime | None = None,
+    version: str = VERSION,
+    scenes: Mapping[str, SceneMetaDto] | None = None,
 ) -> str:
     """Write all currently retained ticks to a timestamped file.
 
@@ -67,7 +71,7 @@ def export_tick_history(
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / filename
     path.write_text(
-        TickHistoryJsonFormatter.format(store.read_window()),
+        TickHistoryJsonFormatter.format(store.read_window(), version=version, scenes=scenes),
         encoding="utf-8",
         newline="\n",
     )

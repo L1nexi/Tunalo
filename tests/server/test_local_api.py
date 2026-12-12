@@ -14,6 +14,7 @@ import pytest
 import requests
 
 from app.event_logger import JsonlEventLogger
+from app.version import VERSION
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
 from configurations.runtime_models import WeatherPolicyConfig
@@ -254,7 +255,12 @@ def _find_free_port() -> int:
 def test_api_tick_history_window_empty(app):
     status, body = wsgi_get(app, "/api/tick-history")
     assert "200" in status
-    assert body == {"liveTickId": None, "ticks": []}
+    assert body == {
+        "version": VERSION,
+        "liveTickId": None,
+        "ticks": [],
+        "scenes": {"day_work": {"name": "日间工作", "playlist": "WORK", "associations": {"time": ["day"], "activity": ["work"]}}},
+    }
 
 
 def test_api_tick_history_window_returns_recent(tick_history, profile_manager):
@@ -312,7 +318,7 @@ def test_api_history_exposes_sun_times_independently_of_weather(app, tick_histor
     status, body = wsgi_get(app, "/api/tick-history")
     assert status.startswith("200")
     sense = body["ticks"][0]["sense"]
-    assert sense["weather"] == {"available": False, "type": None}
+    assert sense["weather"] == {"available": False, "type": None, "lastSuccessAt": None}
     assert sense["sunTimes"] == (
         {"available": False, "sunrise": None, "sunset": None}
         if sun_times is None
@@ -334,7 +340,7 @@ def test_api_history_preserves_weather_type_and_missing_state(app, tick_history,
     assert status.startswith("200")
     tick = body["ticks"][0]
     weather_type_value = weather_type.value if weather_type is not None else None
-    assert tick["sense"]["weather"] == {"available": available, "type": weather_type_value}
+    assert tick["sense"]["weather"] == {"available": available, "type": weather_type_value, "lastSuccessAt": None}
     assert tick["think"]["policies"][0]["details"] == {"weatherType": weather_type_value, "available": available, "mapped": mapped}
 
 
@@ -360,8 +366,10 @@ def test_custom_scene_identity_survives_history_and_event_export(
     assert tick["summary"]["activeScenes"] == [{"id": expected_active}]
     assert tick["think"]["decision"] == {
         "mode": "manual",
+        "factualPlaylist": {"status": "unknown", "playlist": None, "issue": None},
         "action": "apply",
         "executed": executed,
+        "error": None,
         "activeScenes": [{"id": "previous-custom"}],
         "targetScenes": [{"id": expected_active}],
         "candidateScenes": [{"id": "winter-rain-snow"}],
@@ -404,6 +412,7 @@ def test_unapplied_ticks_are_retained_in_history_without_action_events(
         "candidateScenes": [{"id": "candidate"}],
         "action": action.value,
         "paused": mode == DecisionMode.PAUSE,
+        "pauseUntil": 1714803600.0 if mode == DecisionMode.PAUSE else 0.0,
         "executed": False,
         "hasEvent": False,
     }

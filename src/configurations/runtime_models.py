@@ -110,11 +110,7 @@ class SchedulerConfig(BaseModel):
     def diagnostic_summary(self) -> dict[str, object]:
         return {
             "scenes": {
-                scene_id: {
-                    "name": scene.name,
-                    "playlist": scene.playlist,
-                    "associations": {variable.value: sorted(item.value for item in items) for variable, items in scene.associations.items()},
-                }
+                scene_id: {"name": scene.name, "playlist": scene.playlist, "associations": scene.associations.plain_groups()}
                 for scene_id, scene in self.scenes.items()
             },
             "matching": self.matching.model_dump(mode="json"),

@@ -21,6 +21,12 @@ def test_association_exposes_alternatives_grouped_by_variable() -> None:
     assert len(association) == 2
 
 
+def test_association_names_each_variables_sorted_alternatives_for_logs_and_exports() -> None:
+    association = Association(SemanticItem.SNOW, SemanticItem.WINTER, SemanticItem.RAIN)
+
+    assert association.plain_groups() == {"season": ["winter"], "weather": ["rain", "snow"]}
+
+
 def test_association_deduplicates_items_and_compares_content_independently_of_input_order() -> None:
     first = Association(SemanticItem.WORK, SemanticItem.LEISURE, SemanticItem.WORK)
     second = Association(SemanticItem.LEISURE, SemanticItem.WORK)
