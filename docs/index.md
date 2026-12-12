@@ -28,18 +28,13 @@ ADR 记录已确定的架构选择及其理由。接口签名、执行步骤与�
 | `half-finished/`      | 暂停的规格、研究记录、访谈和未来方向           | 想法仍有价值但不在当前实现路径上时保留在这里。                                                                           |
 | `archived/done/`      | 已完成规格和实施记录                           | 完成态历史记录。                                                                                                         |
 | `archived/reference/` | 事实参考、POC、外部行为记录                    | 作为参考材料按需引用。                                                                                                   |
+| `archived/outdated/`  | 已与当前产品或实现脱节的文档                   | 仅作设计背景，不作为当前依据。                                                                                           |
 
 ## 问题列表
 
 | 文档      | 作用                             |
 | --------- | -------------------------------- |
 | `TODO.md` | 后续小版本的体验与产品改进待办。 |
-
-## 产品与构思
-
-| 文档                                 | 作用                                             |
-| ------------------------------------ | ------------------------------------------------ |
-| `PRODUCT_POSITIONING.md`             | 长期产品定位、目标用户与开发阶段的体验判断准则。 |
 
 ## Active Specs
 
@@ -68,6 +63,12 @@ ADR 记录已确定的架构选择及其理由。接口签名、执行步骤与�
 | [ADR-0004](adr/0004-context-salience-and-observation-boundaries.md)          | 有符号显著度、有限活动轨迹、季节与时段锚点、天气共同推导及观测边界。 | Accepted |
 | [ADR-0005](adr/0005-distribution-driven-execution-and-control-boundaries.md) | 分布距离驱动的执行时机、时序与防打扰职责、成功历史和记录边界。       | Accepted |
 | [ADR-0006](adr/0006-in-process-events-and-scheduler-consumption.md)          | 原进程内事件管线的决策与弃用原因；现采用显式接口与 tick listener。    | 已弃用 |
+
+## Archived: Outdated
+
+这些文档已与当前产品或实现脱节，仅保留为设计背景：
+
+- [PRODUCT_POSITIONING.md](archived/outdated/PRODUCT_POSITIONING.md)：早期产品定位、目标用户与体验判断准则；术语以根目录 `CONTEXT.md` 为准。
 
 ## Archived: Reference
 

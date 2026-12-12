@@ -123,7 +123,7 @@ date: 2026-10-03
 ## 当时实现与历史参考
 
 - [领域术语](../../CONTEXT.md)：持续维护的领域词表，后续已按新模型更新。
-- [产品定位](../PRODUCT_POSITIONING.md)：场景与播单解耦、用户审美主导权及免打扰目标。
+- [产品定位（已过时归档）](../archived/outdated/PRODUCT_POSITIONING.md)：场景与播单解耦、用户审美主导权及免打扰目标。
 - 产品化规划：Profile 和旧五档响应风格的规划背景保存于 Git 历史，后续变更以新 ADR 为准。
 - [后续待办](../TODO.md)：本轮模型重构已完成，未完成的界面接入及后续探索继续记录在这里。
 - 本记录形成时的 `profile_compiler.py`、Policy、`matcher.py` 和 `tag_resolver.py` 保存于 Git 历史；旧匹配器及标签解析器已在后续实现中移除。当前实现入口见后续 ADR，不将已删除源码作为仍可访问的链接。
