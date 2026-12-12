@@ -86,19 +86,19 @@ class Engine:
     ) -> ScheduleResult:
         context = self.context_manager.sense()
         selection = self.selector.select(context)
-        mode = deduce_mode(
+        mode_evaluation = deduce_mode(
             factual=self.we_config_prober.probe_playlist(),
             paused=paused,
             manual_requested=manual_requested,
         )
-        decision = self.controller.decide_action(mode, context, selection)
+        decision = self.controller.decide_action(mode_evaluation.mode, context, selection)
         action = self.actuator.act(decision)
         if action.executed:
             self.controller.notify_executed(decision)
         return ScheduleResult(
             context=context,
             selection=selection,
-            mode=mode,
+            mode_evaluation=mode_evaluation,
             decision=decision,
             action=action,
         )

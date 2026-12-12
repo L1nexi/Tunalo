@@ -159,6 +159,18 @@ def test_m14_scene_count_changes_internal_allocation_not_variable_budget(tiers: 
     assert p[WORK] == pytest.approx(q[WORK])
 
 
+def test_equal_evidence_gives_each_variable_an_equal_budget() -> None:
+    result = choose({"rain": 1, "work": 1, "day": 1, "summer": 1}, {RAIN: {"rain"}, WORK: {"work"}, DAY: {"day"}, SUMMER: {"summer"}})
+
+    assert result.variable_budgets == pytest.approx({"season": 0.25, "time": 0.25, "weather": 0.25, "activity": 0.25})
+
+
+def test_more_scenes_in_a_variable_do_not_give_it_a_larger_budget() -> None:
+    result = choose({"rain": 1, "work": 1}, {RAIN: {"rain"}, RAIN_WORK: {"rain", "cloudy"}, WORK: {"work"}})
+
+    assert result.variable_budgets == pytest.approx({"weather": 0.5, "activity": 0.5})
+
+
 def test_m15_mixed_rain_and_snow_use_max_weather_salience() -> None:
     scenes = {RAIN: {"rain"}, RAIN_WORK: {"snow"}, WORK: {"work"}}
     tiers = [["weather", "activity"]]

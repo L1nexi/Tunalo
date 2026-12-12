@@ -6,11 +6,10 @@ from configurations.runtime_models import DisturbanceConfig, TimingConfig
 from core.models.association import Association
 from core.models.context import Context
 from core.models.scene import Scenes
-from core.models.scheduling import Action, Blocker, DecisionMode
+from core.models.scheduling import Action, Blocker, DecisionMode, FactualPlaylistState, FactualPlaylistStatus
 from core.models.selection import Selection, SemanticItem
 from core.runtime.controller import Controller
 from core.runtime.deduce_mode import deduce_mode
-from core.runtime.we_config import FactualPlaylistState, FactualPlaylistStatus
 
 
 class MutableClock:
@@ -87,11 +86,7 @@ def test_controller_times_probability_change_from_the_successful_distribution(fa
         controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities=previous, salience={}, reason="best_effort"))
     )
     selection = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, salience={}, reason="best_effort")
-    mode = deduce_mode(
-        factual=factual,
-        paused=False,
-        manual_requested=False,
-    )
+    mode = deduce_mode(factual=factual, paused=False, manual_requested=False).mode
 
     actions = []
     for now in (130.0, 131.0):
@@ -178,12 +173,9 @@ def test_controller_recovery_switches_without_normal_execution_gates() -> None:
     controller.notify_executed(
         controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, salience={}, reason="best_effort"))
     )
+    mode = deduce_mode(factual=FactualPlaylistState(status=FactualPlaylistStatus.NO_PLAYLIST), paused=False, manual_requested=False).mode
     decision = controller.decide_action(
-        deduce_mode(
-            factual=FactualPlaylistState(status=FactualPlaylistStatus.NO_PLAYLIST),
-            paused=False,
-            manual_requested=False,
-        ),
+        mode,
         Context(idle=0, cpu=100, fullscreen=True),
         Selection(probabilities={"rain": 1.0}, salience={}, reason="best_effort"),
     )
@@ -198,7 +190,7 @@ def test_controller_prioritizes_manual_application_then_pause_over_recovery(manu
         factual=FactualPlaylistState(status=FactualPlaylistStatus.NO_PLAYLIST),
         paused=True,
         manual_requested=manual_requested,
-    )
+    ).mode
 
     decision = controller.decide_action(
         mode,

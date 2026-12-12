@@ -25,10 +25,11 @@ class Actuator:
         probabilities = {scene_id: decision.probabilities[scene_id] for scene_id in target_scenes.ids()}
         selected_scene = random.choices(list(probabilities.keys()), weights=list(probabilities.values()), k=1)[0]
         target_playlist = self.scene_bindings[selected_scene].playlist
-        executed = bool(self.executor.open_playlist(target_playlist))
+        result = self.executor.open_playlist(target_playlist)
 
         return ActionResult(
             target_playlist=target_playlist,
             selected_scene=selected_scene,
-            executed=executed,
+            executed=result.ok,
+            error=result.error,
         )

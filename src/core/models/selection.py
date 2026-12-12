@@ -59,6 +59,7 @@ class ActivityDetails:
     matched_tag: str | None = None
     window_title: str = ""
     process: str = ""
+    observation_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -119,6 +120,7 @@ class Selection[SceneKey: str = str]:
     reason: Literal["preference", "best_effort", "no_safe_scenes"]
     selected_tier: int | None = None
     sources: list[ContextVariable] = field(default_factory=list)
+    variable_budgets: dict[ContextVariable, float] = field(default_factory=dict)
     excluded_scenes: dict[SceneKey, frozenset[SemanticItem]] = field(default_factory=dict)
     policy_evaluations: list[PolicyEvaluation] = field(default_factory=list)
 

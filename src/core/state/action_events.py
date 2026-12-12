@@ -25,7 +25,7 @@ class ActionEventWriter:
             logging.INFO if result.executed else logging.WARNING,
             "Scene execution: tick_id=%d, mode=%s, executed=%s, selected_scene=%r, target_playlist=%r, probabilities=%s",
             trace.tick_id,
-            schedule.mode.value,
+            schedule.mode_evaluation.mode.value,
             result.executed,
             result.selected_scene,
             result.target_playlist,
@@ -33,7 +33,7 @@ class ActionEventWriter:
         )
         data: dict[str, object] = {
             "tick_id": trace.tick_id,
-            "mode": schedule.mode.value,
+            "mode": schedule.mode_evaluation.mode.value,
             "target_playlist": result.target_playlist,
             "selected_scene": result.selected_scene,
         }

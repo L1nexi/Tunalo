@@ -2,26 +2,10 @@ from __future__ import annotations
 
 import getpass
 import json
-from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any
 
+from core.models.scheduling import FactualPlaylistState, FactualPlaylistStatus
 from core.runtime.we_path import find_we_config_json
-
-
-class FactualPlaylistStatus(StrEnum):
-    PLAYLIST = "playlist"
-    NO_PLAYLIST = "no_playlist"
-    UNKNOWN = "unknown"
-    AMBIGUOUS = "ambiguous"
-
-
-@dataclass(frozen=True)
-class FactualPlaylistState:
-    status: FactualPlaylistStatus
-    playlist: str | None = None
-    source: str | None = None
-    issue: str | None = None
 
 
 class WEConfigReadError(Exception):

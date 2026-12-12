@@ -404,7 +404,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
                 disturbance=_disturbance_evaluation(decision.disturbance),
             ),
             decision=ActionDecisionDto(
-                mode=schedule.mode,
+                mode=schedule.mode_evaluation.mode,
                 action=decision.action,
                 executed=action.executed,
                 active_scenes=active_scene_refs,

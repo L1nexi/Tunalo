@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -103,6 +103,7 @@ class ActivityPolicy(Policy):
     def evaluate(self, context: Context) -> ActivityEvaluation:
         activity, details = self._classify_window(context)
         self._history.appendleft(activity)
+        details.observation_counts = {observed.value: count for observed, count in Counter(self._history).items()}
         return ActivityEvaluation(policy_id=self.config_key, salience=self._build_salience(), details=details)
 
     def _build_salience(self) -> dict[SemanticItem, float]:

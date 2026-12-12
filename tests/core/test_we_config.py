@@ -6,7 +6,8 @@ import os
 
 import pytest
 
-from core.runtime.we_config import FactualPlaylistStatus, WEConfigProber, WEConfigReadError
+from core.models.scheduling import FactualPlaylistStatus
+from core.runtime.we_config import WEConfigProber, WEConfigReadError
 
 
 def _write_we_config(tmp_path, data: object) -> str:

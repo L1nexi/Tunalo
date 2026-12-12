@@ -90,6 +90,22 @@ def test_other_adds_zero_direction_without_immediately_clearing_existing_history
     assert no_history == {"work": 0, "leisure": 0}
 
 
+def test_activity_details_report_how_many_slots_each_kind_occupies() -> None:
+    policy = ActivityPolicy(activity_config())
+    for process in ["code.exe"] * 3 + ["vlc.exe"] * 2 + ["chrome.exe"]:
+        evaluation = policy.evaluate(observation(process))
+
+    assert evaluation.details.observation_counts == {"work": 3, "leisure": 2, "other": 1}
+
+
+def test_observation_counts_cover_only_the_most_recent_600_slots() -> None:
+    policy = ActivityPolicy(activity_config())
+    for process in ["code.exe"] * 300 + ["vlc.exe"] * 400:
+        evaluation = policy.evaluate(observation(process))
+
+    assert evaluation.details.observation_counts == {"work": 200, "leisure": 400}
+
+
 @pytest.mark.parametrize(
     "process,title,expected",
     [

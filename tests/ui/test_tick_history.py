@@ -6,7 +6,16 @@ from pathlib import Path
 
 from core.models.context import Context, SunTimesData
 from core.models.scene import Scenes
-from core.models.scheduling import Action, ActionResult, Decision, DecisionMode, DisturbanceEvaluation, ScheduleResult, TimingEvaluation
+from core.models.scheduling import (
+    Action,
+    ActionResult,
+    Decision,
+    DecisionMode,
+    DisturbanceEvaluation,
+    ModeEvaluation,
+    ScheduleResult,
+    TimingEvaluation,
+)
 from core.models.selection import Selection
 from core.models.trace import TickTrace
 from core.state.tick_history import TickHistoryStore, TickHistoryWindow
@@ -51,7 +60,7 @@ def test_export_tick_history_writes_timestamped_json(tmp_path: Path) -> None:
             schedule=ScheduleResult(
                 context=Context(sun_times=SunTimesData(sunrise=1714800000, sunset=1714843200)),
                 selection=Selection(probabilities={}, salience={}, reason="no_safe_scenes"),
-                mode=DecisionMode.NORMAL,
+                mode_evaluation=ModeEvaluation(mode=DecisionMode.NORMAL),
                 decision=Decision(
                     action=Action.NOOP,
                     target=Scenes(),

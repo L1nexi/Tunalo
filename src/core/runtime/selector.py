@@ -82,6 +82,7 @@ def calculate_distribution[SceneKey: str](
         reason="preference" if selected_tier is not None else "best_effort",
         selected_tier=selected_tier,
         sources=effective,
+        variable_budgets=budgets,
         excluded_scenes=excluded,
     )
 

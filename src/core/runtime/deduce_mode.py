@@ -1,12 +1,13 @@
-from core.models.scheduling import DecisionMode
-from core.runtime.we_config import FactualPlaylistState, FactualPlaylistStatus
+from core.models.scheduling import DecisionMode, FactualPlaylistState, FactualPlaylistStatus, ModeEvaluation
 
 
-def deduce_mode(factual: FactualPlaylistState, paused: bool, manual_requested: bool) -> DecisionMode:
+def deduce_mode(factual: FactualPlaylistState, paused: bool, manual_requested: bool) -> ModeEvaluation:
     if manual_requested:
-        return DecisionMode.MANUAL
-    if paused:
-        return DecisionMode.PAUSE
-    if factual.status == FactualPlaylistStatus.NO_PLAYLIST:
-        return DecisionMode.RECOVERY
-    return DecisionMode.NORMAL
+        mode = DecisionMode.MANUAL
+    elif paused:
+        mode = DecisionMode.PAUSE
+    elif factual.status == FactualPlaylistStatus.NO_PLAYLIST:
+        mode = DecisionMode.RECOVERY
+    else:
+        mode = DecisionMode.NORMAL
+    return ModeEvaluation(mode=mode, factual_playlist=factual)

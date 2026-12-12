@@ -19,7 +19,16 @@ from configurations.profile_store import ProfileStore
 from configurations.runtime_models import WeatherPolicyConfig
 from core.models.context import Context, SunTimesData, WeatherData, WindowData
 from core.models.scene import Scenes
-from core.models.scheduling import Action, ActionResult, Decision, DecisionMode, DisturbanceEvaluation, ScheduleResult, TimingEvaluation
+from core.models.scheduling import (
+    Action,
+    ActionResult,
+    Decision,
+    DecisionMode,
+    DisturbanceEvaluation,
+    ModeEvaluation,
+    ScheduleResult,
+    TimingEvaluation,
+)
 from core.models.selection import PolicyEvaluation, Selection
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
@@ -213,7 +222,7 @@ def _make_trace(
                 reason="best_effort",
                 policy_evaluations=policy_evaluations or [],
             ),
-            mode=mode,
+            mode_evaluation=ModeEvaluation(mode=mode),
             decision=Decision(
                 action=action_kind,
                 target=best_scenes,

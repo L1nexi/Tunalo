@@ -4,6 +4,8 @@ import logging
 import os
 import subprocess
 
+from core.models.scheduling import CommandResult
+
 logger = logging.getLogger("Tunalo.Executor")
 
 WE_CONTROL_TIMEOUT_SECONDS = 3.0
@@ -28,7 +30,7 @@ class WEExecutor:
             return
         self._run_command(["getWallpaper"])
 
-    def _run_command(self, args: list[str]) -> bool:
+    def _run_command(self, args: list[str]) -> CommandResult:
         """-control 参数默认会先拉起 WE，随后执行命令。
         拉起时间小于 0.5s，这使得我们在除了在 WE 安全恢复后弹窗以外的场景无需做复杂的 WE 保活
 
@@ -57,7 +59,7 @@ class WEExecutor:
                     WE_CONTROL_TIMEOUT_SECONDS,
                     args,
                 )
-                return False
+                return CommandResult(ok=False, error="timeout")
 
             if proc.returncode != 0:
                 if proc.returncode == 5:
@@ -65,15 +67,15 @@ class WEExecutor:
                         f"WE Error 5, cannot find selected playlist '{args[-1]}'. \
                             Check playlist spelling and try renaming playlist to English. Command: {args}"
                     )
-                else:
-                    logger.error(f"Error executing command: return code {proc.returncode}, args: {args}")
-                return False
+                    return CommandResult(ok=False, error="playlist_not_found")
+                logger.error(f"Error executing command: return code {proc.returncode}, args: {args}")
+                return CommandResult(ok=False, error=f"exit_code:{proc.returncode}")
 
             logger.debug(f"Executed: {' '.join(cmd)}")
-            return True
+            return CommandResult(ok=True)
         except Exception as e:
             logger.error(f"Unexpected error executing command: {e}")
-        return False
+            return CommandResult(ok=False, error=f"exception:{type(e).__name__}")
 
-    def open_playlist(self, playlist_name: str) -> bool:
+    def open_playlist(self, playlist_name: str) -> CommandResult:
         return self._run_command(["openPlaylist", "-playlist", playlist_name])

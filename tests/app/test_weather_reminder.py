@@ -9,6 +9,7 @@ from core.models.scheduling import (
     Decision,
     DecisionMode,
     DisturbanceEvaluation,
+    ModeEvaluation,
     ScheduleResult,
     TimingEvaluation,
 )
@@ -20,7 +21,7 @@ def schedule_at(last_success_at: float | None, source: str, *, paused: bool = Fa
     return ScheduleResult(
         context=Context(weather=WeatherData(last_success_at=last_success_at, source_fingerprint=source)),
         selection=Selection(probabilities={}, salience={}, reason="no_safe_scenes"),
-        mode=DecisionMode.PAUSE if paused else DecisionMode.NORMAL,
+        mode_evaluation=ModeEvaluation(mode=DecisionMode.PAUSE if paused else DecisionMode.NORMAL),
         decision=Decision(
             action=Action.NOOP,
             target=Scenes(),

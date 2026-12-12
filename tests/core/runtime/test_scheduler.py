@@ -19,6 +19,7 @@ from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
 from configurations.runtime_models import PoliciesConfig, SceneConfig, SchedulerConfig, WeatherPolicyConfig
 from core.models.association import Association
+from core.models.scheduling import FactualPlaylistStatus
 from core.models.selection import SemanticItem
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
@@ -130,6 +131,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
             assert first_schedule.context.weather.last_success_at is None
             assert first_schedule.context.sun_times is not None
             assert any(first_schedule.selection.salience[item] != 0 for item in ("dawn", "day", "sunset", "night"))
+            assert first_schedule.mode_evaluation.factual_playlist.status == FactualPlaylistStatus.NO_PLAYLIST
 
             second_command, release_second = commands.get(timeout=5)
             assert second_command[-1] == "NEW"
@@ -165,6 +167,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
     assert [trace.tick_id for trace in window.traces] == [1, 2]
     assert [trace.schedule.action.target_playlist for trace in window.traces] == ["WORK", "NEW"]
     assert all(trace.schedule.action.executed == (returncode == 0) for trace in window.traces)
+    assert all(trace.schedule.action.error == {0: None, 1: "exit_code:1"}[returncode] for trace in window.traces)
     assert [trace.tick_id for trace, _, _ in observed] == [1, 2]
     assert observed[1][1] == "NEW"
     second_weather = observed[1][0].schedule.context.weather
