@@ -2,6 +2,7 @@ import logging
 import os
 import threading
 import tkinter as tk
+import unicodedata
 from collections.abc import Callable
 from tkinter import ttk
 
@@ -9,6 +10,7 @@ import pystray
 
 from app.context import get_app_root
 from app.version import VERSION
+from core.models.scene import Scenes
 from core.runtime.scheduler import Scheduler
 from ui.i18n import t
 from ui.icon_assets import load_tray_icon
@@ -26,6 +28,33 @@ PAUSE_PRESETS = [
     ("pause_48h", 48 * 3600),
     ("pause_1w", 7 * 24 * 3600),
 ]
+
+MAX_VISIBLE_SCENES = 3
+MAX_SCENE_NAME_WIDTH = 16
+SCENE_SEPARATOR = " · "
+
+
+def _char_width(char: str) -> int:
+    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
+def truncate_scene_name(name: str) -> str:
+    if sum(_char_width(char) for char in name) <= MAX_SCENE_NAME_WIDTH:
+        return name
+    budget = MAX_SCENE_NAME_WIDTH - 1
+    kept: list[str] = []
+    for char in name:
+        budget -= _char_width(char)
+        if budget < 0:
+            break
+        kept.append(char)
+    return "".join(kept) + "…"
+
+
+def format_scene_names(names: list[str]) -> str:
+    visible = SCENE_SEPARATOR.join(truncate_scene_name(name) for name in names[:MAX_VISIBLE_SCENES])
+    hidden = len(names) - MAX_VISIBLE_SCENES
+    return f"{visible} +{hidden}" if hidden > 0 else visible
 
 
 class CustomPauseDialog:
@@ -280,40 +309,26 @@ class TrayIcon:
         name = self.scheduler.get_scene_name(scene_id)
         return name if name is not None else t("scene_removed")
 
+    def _scenes_text(self, scenes: Scenes) -> str:
+        return format_scene_names([self._scene_name(scene_id) for scene_id in scenes.ids()])
+
+    def _current_match(self) -> Scenes:
+        trace = self.scheduler.last_tick_trace
+        return trace.schedule.selection.scenes if trace is not None else Scenes()
+
     def _get_active_text(self) -> str:
         trace = self.scheduler.last_tick_trace
-        scenes = trace.schedule.target if trace is not None else None
-
-        if scenes:
-            primary = self._scene_name(scenes[0])
-            active = f"{primary}(+{len(scenes) - 1})" if len(scenes) > 1 else primary
-        else:
-            active = t("tray_outside_configured_scenes")
+        scenes = trace.schedule.target if trace is not None else Scenes()
+        active = self._scenes_text(scenes) if scenes else t("tray_outside_configured_scenes")
         return t("tray_active", scene=active)
 
-    def _current_match_display(self) -> str | None:
-        trace = self.scheduler.last_tick_trace
-        if trace is None:
-            return None
-        selection = trace.schedule.selection
-        best_scenes = selection.scenes
-        if not best_scenes:
-            return None
-        primary = self._scene_name(max(selection.probabilities, key=selection.probabilities.__getitem__))
-        if len(best_scenes) > 1:
-            return f"{primary}(+{len(best_scenes) - 1})"
-        return primary
-
     def _can_apply_match(self) -> bool:
-        return self._current_match_display() is not None
+        return bool(self._current_match())
 
     def _get_match_text(self) -> str:
-        match = self._current_match_display() or t("tray_no_schedulable_target")
+        scenes = self._current_match()
+        match = self._scenes_text(scenes) if scenes else t("tray_no_schedulable_target")
         return t("tray_match", scene=match)
-
-    def _get_apply_match_text(self) -> str:
-        match = self._current_match_display() or t("tray_unavailable")
-        return t("tray_apply_match", scene=match)
 
     # ── Menu construction ────────────────────────────────────────
 
@@ -354,7 +369,7 @@ class TrayIcon:
             # Pause submenu
             pystray.MenuItem(t("pause"), pystray.Menu(*pause_items)),
             pystray.MenuItem(
-                lambda item: self._get_apply_match_text(),
+                t("tray_apply_match"),
                 self._on_apply_current_match_now,
                 enabled=lambda item: self._can_apply_match(),
             ),

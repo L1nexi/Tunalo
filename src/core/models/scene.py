@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -11,6 +12,11 @@ class SceneBinding:
 class Scenes:
     def __init__(self, ids: list[str] | None = None) -> None:
         self._ids = list(dict.fromkeys(ids or []))
+
+    @classmethod
+    def from_distribution(cls, probabilities: Mapping[str, float]) -> Scenes:
+        ranked = sorted(probabilities.items(), key=lambda item: item[1], reverse=True)
+        return cls([scene_id for scene_id, probability in ranked if probability > 0])
 
     def ids(self) -> list[str]:
         return list(self._ids)

@@ -15,9 +15,8 @@ _ZH: dict[str, str] = {
     "tray_match": "当前匹配: {scene}",
     "tray_outside_configured_scenes": "不在已配置场景中",
     "tray_no_schedulable_target": "无可调度目标",
-    "tray_apply_match": "应用匹配: {scene}",
+    "tray_apply_match": "应用当前匹配",
     "scene_removed": "已移除的场景",
-    "tray_unavailable": "不可用",
     "weather_update_overdue": "自上次成功获取天气信息已经过了 {hours} 小时。可能是网络或者代理问题？",
     "resume": "恢复",
     "pause": "暂停...",
@@ -56,9 +55,8 @@ _EN: dict[str, str] = {
     "tray_match": "Match: {scene}",
     "tray_outside_configured_scenes": "Outside configured scenes",
     "tray_no_schedulable_target": "No schedulable target found",
-    "tray_apply_match": "Apply Match: {scene}",
+    "tray_apply_match": "Apply Current Match",
     "scene_removed": "Removed scene",
-    "tray_unavailable": "Unavailable",
     "weather_update_overdue": (
         "It has been {hours} hours since weather information was last retrieved successfully. Could it be a network or proxy issue?"
     ),

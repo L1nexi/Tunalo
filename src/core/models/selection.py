@@ -124,4 +124,4 @@ class Selection[SceneKey: str = str]:
 
     @property
     def scenes(self: Selection[str]) -> Scenes:
-        return Scenes([scene_id for scene_id, probability in self.probabilities.items() if probability > 0])
+        return Scenes.from_distribution(self.probabilities)

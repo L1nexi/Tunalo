@@ -40,7 +40,7 @@ class TimingControl:
                 interval = min(self._cycle_interval, max(0.0, (2 / relative_change) ** 5 - 1))
         now = self._clock()
         return TimingEvaluation(
-            active_scenes=Scenes([scene_id for scene_id, probability in previous.items() if probability > 0]),
+            active_scenes=Scenes.from_distribution(previous),
             distance=distance,
             reference_distance=self._reference_distance,
             interval=interval,
