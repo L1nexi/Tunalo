@@ -11,6 +11,7 @@ class EventType(StrEnum):
     RESUME = "resume"
     SCENES_APPLIED = "scenes_applied"
     ACTUATION_FAILED = "actuation_failed"
+    PROFILE_UPDATED = "profile_updated"
 
 
 @runtime_checkable

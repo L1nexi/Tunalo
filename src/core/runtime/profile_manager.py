@@ -198,14 +198,17 @@ class ProfileManager:
             future.cancel()
             raise ProfileApplyTimeout("profile apply timed out") from exc
 
-    def process_pending(self, engine: Engine) -> None:
-        """Apply queued Profile updates to an Engine at a scheduler safe point."""
+    def process_pending(self, engine: Engine) -> bool:
+        """Apply queued Profile updates to an Engine at a scheduler safe point.
 
+        Returns True when at least one update was installed into the Engine.
+        """
+        applied = False
         while True:
             try:
                 command = self._commands.get_nowait()
             except queue.Empty:
-                return
+                return applied
 
             if not command.future.set_running_or_notify_cancel():
                 continue
@@ -216,6 +219,7 @@ class ProfileManager:
                 command.future.set_exception(exc)
             else:
                 command.future.set_result(committed)
+                applied = True
 
     def _compile(self, profile: Profile) -> SchedulerConfig:
         """Compile a Profile with current Wallpaper Engine playlist counts."""

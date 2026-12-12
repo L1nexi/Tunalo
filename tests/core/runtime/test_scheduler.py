@@ -98,7 +98,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
         assert current is not None
         observed.append((trace, current.scenes["work"].playlist, threading.get_ident()))
 
-    scheduler = Scheduler(manager, event_logger)
+    scheduler = Scheduler(manager, event_logger, app_version="1.2.3")
     scheduler.add_tick_listener(history.update)
     scheduler.add_tick_listener(observe)
     scheduler.initialize()
@@ -185,15 +185,22 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
 
     records = [json.loads(line) for path in sorted(tmp_path.glob("events-*.jsonl")) for line in path.read_text(encoding="utf-8").splitlines()]
     action_type = "scenes_applied" if returncode == 0 else "actuation_failed"
-    assert [record["type"] for record in records] == ["start", action_type, action_type, "stop"]
+    assert [record["type"] for record in records] == ["start", action_type, "profile_updated", action_type, "stop"]
+    started, first, updated, second, _stopped = records
     assert [
         (record["data"]["tick_id"], record["data"]["mode"], record["data"]["selected_scene"], record["data"]["target_playlist"])
-        for record in records[1:-1]
+        for record in (first, second)
     ] == [(1, "recovery", "work", "WORK"), (2, "recovery", "work", "NEW")]
+    assert (
+        started["data"]["version"],
+        started["data"]["config"]["scenes"]["work"]["playlist"],
+        updated["data"]["config"]["scenes"]["work"]["playlist"],
+    ) == ("1.2.3", "WORK", "NEW")
 
     outcomes = [record for record in caplog.records if record.name == "Tunalo.Actions"]
     expected_level = logging.INFO if returncode == 0 else logging.WARNING
     assert [record.levelno for record in outcomes] == [expected_level, expected_level]
+    failure = ("error='exit_code:1'",) if returncode else ()
     for record, expected in zip(
         outcomes,
         [
@@ -204,7 +211,14 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
     ):
         assert all(
             fragment in record.getMessage()
-            for fragment in (*expected, "mode=recovery", f"executed={returncode == 0}", "selected_scene='work'", "probabilities={'work': 1.0}")
+            for fragment in (
+                *expected,
+                "mode=recovery",
+                f"executed={returncode == 0}",
+                "selected_scene='work'",
+                "probabilities={'work': 1.0}",
+                *failure,
+            )
         )
 
 

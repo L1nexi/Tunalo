@@ -106,3 +106,19 @@ class SchedulerConfig(BaseModel):
     policies: PoliciesConfig = Field(default_factory=PoliciesConfig)
     timing: TimingConfig = Field(default_factory=TimingConfig)
     disturbance: DisturbanceConfig = Field(default_factory=DisturbanceConfig)
+
+    def diagnostic_summary(self) -> dict[str, object]:
+        return {
+            "scenes": {
+                scene_id: {
+                    "name": scene.name,
+                    "playlist": scene.playlist,
+                    "associations": {variable.value: sorted(item.value for item in items) for variable, items in scene.associations.items()},
+                }
+                for scene_id, scene in self.scenes.items()
+            },
+            "matching": self.matching.model_dump(mode="json"),
+            "timing": self.timing.model_dump(mode="json"),
+            "disturbance": self.disturbance.model_dump(mode="json"),
+            "activity": {"age_scale": self.policies.activity.age_scale, "matcher_count": len(self.policies.activity.matchers)},
+        }

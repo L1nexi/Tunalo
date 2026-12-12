@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import logging
+
+import pytest
+
 from app.weather_reminder import WeatherReminder
 from core.models.context import Context, WeatherData
 from core.models.scene import Scenes
@@ -106,3 +110,12 @@ def test_system_sleep_gap_is_ignored_while_normal_ticks_still_count() -> None:
 
     feed(reminder, scheduled, 50001, 56200)
     assert notifications == [2]
+
+
+def test_weather_reminder_logs_a_warning_when_it_notifies(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING, logger="Tunalo.WeatherReminder")
+    reminder = WeatherReminder(lambda _hours: None)
+
+    feed(reminder, schedule_at(1000.0, "source-a"), 1000, 9000)
+
+    assert [record.getMessage() for record in caplog.records] == ["Weather unavailable for 2 hours; notifying the user."]

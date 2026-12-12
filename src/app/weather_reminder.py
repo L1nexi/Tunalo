@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from core.models.trace import TickTrace
+
+logger = logging.getLogger("Tunalo.WeatherReminder")
 
 WEATHER_REMINDER_AFTER_HOURS = 2
 WEATHER_REMINDER_AFTER_SECONDS = WEATHER_REMINDER_AFTER_HOURS * 60 * 60
@@ -44,4 +47,5 @@ class WeatherReminder:
 
         if not self._notified and self._monitored_elapsed >= WEATHER_REMINDER_AFTER_SECONDS:
             self._notified = True
+            logger.warning("Weather unavailable for %d hours; notifying the user.", WEATHER_REMINDER_AFTER_HOURS)
             self._notify(WEATHER_REMINDER_AFTER_HOURS)

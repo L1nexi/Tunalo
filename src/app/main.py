@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from app.context import get_app_root
 from app.instance import SingleInstance
 from app.logging import setup_logger
+from app.version import VERSION
 
 # ── CLI ─────────────────────────────────────────────────────────
 
@@ -181,7 +182,7 @@ def main() -> None:
         return
 
     logger = setup_logger()
-    logger.info("Tunalo starting...")
+    logger.info("Tunalo v%s starting...", VERSION)
 
     random_seed = int.from_bytes(os.urandom(8), "big")
     random.seed(random_seed)

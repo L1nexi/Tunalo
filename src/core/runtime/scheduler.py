@@ -4,6 +4,7 @@ import logging
 import threading
 from collections.abc import Callable
 
+from app.version import VERSION
 from core.models.event import EventLogger, EventType
 from core.models.trace import TickTrace
 from core.runtime.engine import Engine
@@ -16,7 +17,7 @@ type TickListener = Callable[[TickTrace], None]
 
 
 class Scheduler:
-    def __init__(self, profile_manager: ProfileManager, event_logger: EventLogger) -> None:
+    def __init__(self, profile_manager: ProfileManager, event_logger: EventLogger, app_version: str = VERSION) -> None:
         self.event_logger = event_logger
         self.initialized = False
         self.running = False
@@ -24,6 +25,7 @@ class Scheduler:
         self.stop_event = threading.Event()
         self._state_lock = threading.RLock()
         self._profile_manager = profile_manager
+        self._app_version = app_version
         self.engine: Engine
 
         self.on_auto_resume: Callable[[], None] | None = None
@@ -58,7 +60,7 @@ class Scheduler:
         self._profile_manager.accept_updates()
         self.running = True
         self.stop_event.clear()
-        self.event_logger.write(EventType.START, {})
+        self.event_logger.write(EventType.START, {"version": self._app_version, "config": self.engine.config.diagnostic_summary()})
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
         self.thread.start()
         logger.info("Scheduler started.")
@@ -100,7 +102,8 @@ class Scheduler:
         while not self.stop_event.is_set():
             try:
                 with self._state_lock:
-                    self._profile_manager.process_pending(self.engine)
+                    if self._profile_manager.process_pending(self.engine):
+                        self.event_logger.write(EventType.PROFILE_UPDATED, {"config": self.engine.config.diagnostic_summary()})
                     if self.stop_event.is_set():
                         break
                     self._maybe_auto_resume()
