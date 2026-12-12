@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from pydantic.alias_generators import to_camel
 
-from app.version import VERSION
 from core.models.context import SunTimesData, WeatherData
-from core.models.scene import SceneCatalogEntry, Scenes
+from core.models.scene import SceneCatalogEntry
 from core.models.scheduling import (
     Action,
     Blocker,
@@ -22,7 +20,6 @@ from core.models.scheduling import (
 from core.models.selection import ActivityEvaluation, PolicyEvaluation, SeasonEvaluation, TimeEvaluation, WeatherEvaluation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
-from core.state.tick_history import TickHistoryWindow
 
 
 def _round_float(value: float | None, digits: int = 4) -> float | None:
@@ -32,61 +29,52 @@ def _round_float(value: float | None, digits: int = 4) -> float | None:
 
 
 def _playlist_or_none(playlist: str | None) -> str | None:
-    """Scheduler internals use empty string for "no playlist"; API uses null."""
+    """Scheduler internals use empty string for "no playlist"; the export uses null."""
     if not playlist:
         return None
     return playlist
 
 
-def _sorted_tag_items(items: dict[str, float]) -> list[tuple[str, float]]:
-    return sorted(items.items(), key=lambda item: (-item[1], item[0]))
+def _rounded_ranking(values: dict[str, float]) -> dict[str, float]:
+    return {item: _round_float(value) for item, value in sorted(values.items(), key=lambda item: (-item[1], item[0]))}
 
 
-class ApiDto(BaseModel):
-    model_config = ConfigDict(
-        alias_generator=to_camel,
-        populate_by_name=True,
-        extra="forbid",
-    )
+class ExportDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
-class SemanticSalienceDto(ApiDto):
-    item: str
-    value: float
-
-
-class WindowSnapshotDto(ApiDto):
+class WindowSnapshotDto(ExportDto):
     process: str
     title: str
 
 
-class IdleSnapshotDto(ApiDto):
+class IdleSnapshotDto(ExportDto):
     seconds: float
 
 
-class CpuSnapshotDto(ApiDto):
+class CpuSnapshotDto(ExportDto):
     average_percent: float
 
 
-class WeatherSnapshotDto(ApiDto):
+class WeatherSnapshotDto(ExportDto):
     available: bool
     type: WeatherType | None
     last_success_at: float | None
 
 
-class SunTimesSnapshotDto(ApiDto):
+class SunTimesSnapshotDto(ExportDto):
     available: bool
     sunrise: int | None
     sunset: int | None
 
 
-class ClockSnapshotDto(ApiDto):
+class ClockSnapshotDto(ExportDto):
     local_ts: int
     hour: int
     day_of_year: int
 
 
-class ActivityDetailsDto(ApiDto):
+class ActivityDetailsDto(ExportDto):
     match_source: str
     matched_rule: str | None
     matched_tag: str | None
@@ -95,7 +83,7 @@ class ActivityDetailsDto(ApiDto):
     observation_counts: dict[str, int]
 
 
-class TimeDetailsDto(ApiDto):
+class TimeDetailsDto(ExportDto):
     hour: float
     virtual_hour: float | None
     day_start_hour: float | None
@@ -103,20 +91,20 @@ class TimeDetailsDto(ApiDto):
     peaks: dict[str, float]
 
 
-class SeasonDetailsDto(ApiDto):
+class SeasonDetailsDto(ExportDto):
     day_of_year: int
     peaks: dict[str, int]
 
 
-class WeatherDetailsDto(ApiDto):
+class WeatherDetailsDto(ExportDto):
     weather_type: WeatherType | None
     available: bool
     mapped: bool
 
 
-class BaseEvaluationDto(ApiDto):
+class BaseEvaluationDto(ExportDto):
     policy_id: str
-    salience: list[SemanticSalienceDto]
+    salience: dict[str, float]
 
 
 class ActivityEvaluationDto(BaseEvaluationDto):
@@ -138,7 +126,7 @@ class WeatherEvaluationDto(BaseEvaluationDto):
 EvaluationDto = ActivityEvaluationDto | TimeEvaluationDto | SeasonEvaluationDto | WeatherEvaluationDto
 
 
-class DisturbanceEvaluationDto(ApiDto):
+class DisturbanceEvaluationDto(ExportDto):
     allowed: bool
     blocked_by: list[Blocker]
     idle_seconds: float
@@ -148,7 +136,7 @@ class DisturbanceEvaluationDto(ApiDto):
     fullscreen: bool
 
 
-class TimingEvaluationDto(ApiDto):
+class TimingEvaluationDto(ExportDto):
     ready: bool
     distance: float | None
     reference_distance: float
@@ -158,44 +146,31 @@ class TimingEvaluationDto(ApiDto):
     remaining: float | None
 
 
-class ControllerDto(ApiDto):
+class ControllerDto(ExportDto):
     timing: TimingEvaluationDto
     disturbance: DisturbanceEvaluationDto
 
 
-class PlaylistRefDto(ApiDto):
-    name: str
-
-
-class SceneRefDto(ApiDto):
-    id: str
-
-
-class FactualPlaylistDto(ApiDto):
+class FactualPlaylistDto(ExportDto):
     status: FactualPlaylistStatus
     playlist: str | None
     issue: str | None
 
 
-class ActionDecisionDto(ApiDto):
+class ActionDecisionDto(ExportDto):
     mode: DecisionMode
     factual_playlist: FactualPlaylistDto
     action: Action
     executed: bool
     error: str | None
-    active_scenes: list[SceneRefDto]
-    target_scenes: list[SceneRefDto]
-    candidate_scenes: list[SceneRefDto]
-    target_playlist: PlaylistRefDto | None
-    selected_scene: SceneRefDto | None
+    active_scenes: list[str]
+    target_scenes: list[str]
+    candidate_scenes: list[str]
+    target_playlist: str | None
+    selected_scene: str | None
 
 
-class SceneProbabilityDto(ApiDto):
-    scene: SceneRefDto
-    probability: float
-
-
-class SelectionExplanationDto(ApiDto):
+class SelectionExplanationDto(ExportDto):
     reason: str
     selected_tier: int | None
     sources: list[str]
@@ -203,7 +178,7 @@ class SelectionExplanationDto(ApiDto):
     excluded_scenes: dict[str, list[str]]
 
 
-class SenseSnapshotDto(ApiDto):
+class SenseSnapshotDto(ExportDto):
     window: WindowSnapshotDto
     idle: IdleSnapshotDto
     cpu: CpuSnapshotDto
@@ -213,24 +188,24 @@ class SenseSnapshotDto(ApiDto):
     clock: ClockSnapshotDto
 
 
-class ThinkSnapshotDto(ApiDto):
-    salience: list[SemanticSalienceDto]
+class ThinkSnapshotDto(ExportDto):
+    salience: dict[str, float]
     selection: SelectionExplanationDto
     policies: list[EvaluationDto]
     controller: ControllerDto
     decision: ActionDecisionDto
 
 
-class ActSnapshotDto(ApiDto):
-    scene_probabilities: list[SceneProbabilityDto]
+class ActSnapshotDto(ExportDto):
+    scene_probabilities: dict[str, float]
 
 
-class TickSummaryDto(ApiDto):
+class TickSummaryDto(ExportDto):
     tick_id: int
     ts: float
     selection_reason: str
-    active_scenes: list[SceneRefDto]
-    candidate_scenes: list[SceneRefDto]
+    active_scenes: list[str]
+    candidate_scenes: list[str]
     action: Action
     paused: bool
     pause_until: float
@@ -238,41 +213,21 @@ class TickSummaryDto(ApiDto):
     has_event: bool
 
 
-class TickSnapshotDto(ApiDto):
+class TickSnapshotDto(ExportDto):
     summary: TickSummaryDto
     sense: SenseSnapshotDto
     think: ThinkSnapshotDto
     act: ActSnapshotDto
 
 
-class TickWindowResponseDto(ApiDto):
+class TickHistoryDocumentDto(ExportDto):
     version: str
-    live_tick_id: int | None
     ticks: list[TickSnapshotDto]
     scenes: dict[str, SceneCatalogEntry]
 
 
-def _scene_ref(scene_id: str) -> SceneRefDto:
-    return SceneRefDto(id=scene_id)
-
-
-def _scene_refs(scenes: Scenes) -> list[SceneRefDto]:
-    return [_scene_ref(scene_id) for scene_id in scenes.ids()]
-
-
-def _playlist_ref(playlist: str | None) -> PlaylistRefDto | None:
-    normalized_playlist = _playlist_or_none(playlist)
-    if normalized_playlist is None:
-        return None
-    return PlaylistRefDto(name=normalized_playlist)
-
-
 def _factual_playlist(state: FactualPlaylistState) -> FactualPlaylistDto:
     return FactualPlaylistDto(status=state.status, playlist=_playlist_or_none(state.playlist), issue=state.issue)
-
-
-def _salience_values(values: dict[str, float]) -> list[SemanticSalienceDto]:
-    return [SemanticSalienceDto(item=item, value=_round_float(value)) for item, value in _sorted_tag_items(values)]
 
 
 def _weather_snapshot(weather: WeatherData | None) -> WeatherSnapshotDto:
@@ -306,10 +261,7 @@ def _clock_snapshot(local_time: time.struct_time) -> ClockSnapshotDto:
 
 
 def _policy_base_dto(policy: PolicyEvaluation) -> BaseEvaluationDto:
-    return BaseEvaluationDto(
-        policy_id=policy.policy_id,
-        salience=_salience_values(policy.salience),
-    )
+    return BaseEvaluationDto(policy_id=policy.policy_id, salience=_rounded_ranking(policy.salience))
 
 
 def _policy_snapshot(policy: PolicyEvaluation) -> EvaluationDto:
@@ -390,11 +342,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
     selection = schedule.selection
     decision = schedule.decision
     action = schedule.action
-    candidate_scene_refs = _scene_refs(selection.scenes)
-    action_candidate_scene_refs = _scene_refs(decision.target)
-    target_refs = _scene_refs(schedule.target)
-    active_scene_refs = _scene_refs(decision.timing.active_scenes)
-    target_playlist_ref = _playlist_ref(action.target_playlist)
+    target_scene_ids = schedule.target.ids()
     has_event = decision.action == Action.APPLY
 
     return TickSnapshotDto(
@@ -402,8 +350,8 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             tick_id=trace.tick_id,
             ts=trace.ts,
             selection_reason=selection.reason,
-            active_scenes=target_refs,
-            candidate_scenes=candidate_scene_refs,
+            active_scenes=target_scene_ids,
+            candidate_scenes=selection.scenes.ids(),
             action=decision.action,
             paused=trace.paused,
             pause_until=trace.pause_until,
@@ -423,7 +371,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             clock=_clock_snapshot(context.time),
         ),
         think=ThinkSnapshotDto(
-            salience=_salience_values(selection.salience),
+            salience=_rounded_ranking(selection.salience),
             selection=SelectionExplanationDto(
                 reason=selection.reason,
                 selected_tier=selection.selected_tier,
@@ -442,40 +390,26 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
                 action=decision.action,
                 executed=action.executed,
                 error=action.error,
-                active_scenes=active_scene_refs,
-                target_scenes=target_refs,
-                candidate_scenes=action_candidate_scene_refs,
-                target_playlist=target_playlist_ref,
-                selected_scene=_scene_ref(action.selected_scene) if action.selected_scene is not None else None,
+                active_scenes=decision.timing.active_scenes.ids(),
+                target_scenes=target_scene_ids,
+                candidate_scenes=decision.target.ids(),
+                target_playlist=_playlist_or_none(action.target_playlist),
+                selected_scene=action.selected_scene,
             ),
         ),
-        act=ActSnapshotDto(
-            scene_probabilities=[
-                SceneProbabilityDto(
-                    scene=_scene_ref(scene_id),
-                    probability=_round_float(probability),
-                )
-                for scene_id, probability in sorted(selection.probabilities.items(), key=lambda item: (-item[1], item[0]))
-            ],
-        ),
+        act=ActSnapshotDto(scene_probabilities=_rounded_ranking(selection.probabilities)),
     )
 
 
-def build_tick_snapshot(trace: TickTrace) -> dict[str, Any]:
-    snapshot = map_tick_snapshot(trace)
-    return snapshot.model_dump(mode="json", by_alias=True)
-
-
-def build_tick_window_response(
-    window: TickHistoryWindow,
+def build_tick_history_document(
+    traces: Sequence[TickTrace],
     *,
-    version: str = VERSION,
-    scenes: Mapping[str, SceneCatalogEntry] | None = None,
+    version: str,
+    scenes: Mapping[str, SceneCatalogEntry],
 ) -> dict[str, Any]:
-    response = TickWindowResponseDto(
+    document = TickHistoryDocumentDto(
         version=version,
-        live_tick_id=window.live_tick_id,
-        ticks=[map_tick_snapshot(trace) for trace in window.traces],
-        scenes=scenes or {},
+        ticks=[map_tick_snapshot(trace) for trace in traces],
+        scenes=scenes,
     )
-    return response.model_dump(mode="json", by_alias=True)
+    return document.model_dump(mode="json")

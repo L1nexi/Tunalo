@@ -109,7 +109,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
             first_command, release_first = commands.get(timeout=5)
             assert first_command[-1] == "WORK"
             assert scheduler.last_tick_trace is None
-            assert history.read_window().traces == ()
+            assert history.read_window() == ()
             assert not any(record.name == "Tunalo.Actions" for record in caplog.records)
             release_weather.set()
             for worker in weather_threads:
@@ -136,7 +136,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
             second_command, release_second = commands.get(timeout=5)
             assert second_command[-1] == "NEW"
             assert updating.result(timeout=5) == replacement
-            assert [trace.tick_id for trace in history.read_window().traces] == [1]
+            assert [trace.tick_id for trace in history.read_window()] == [1]
             assert observed[0][1] == "WORK"
             assert first_schedule.action.target_playlist == "WORK"
 
@@ -162,12 +162,11 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
                 worker.join(timeout=5)
                 assert not worker.is_alive()
 
-    window = history.read_window()
-    assert window.live_tick_id == 2
-    assert [trace.tick_id for trace in window.traces] == [1, 2]
-    assert [trace.schedule.action.target_playlist for trace in window.traces] == ["WORK", "NEW"]
-    assert all(trace.schedule.action.executed == (returncode == 0) for trace in window.traces)
-    assert all(trace.schedule.action.error == {0: None, 1: "exit_code:1"}[returncode] for trace in window.traces)
+    traces = history.read_window()
+    assert [trace.tick_id for trace in traces] == [1, 2]
+    assert [trace.schedule.action.target_playlist for trace in traces] == ["WORK", "NEW"]
+    assert all(trace.schedule.action.executed == (returncode == 0) for trace in traces)
+    assert all(trace.schedule.action.error == {0: None, 1: "exit_code:1"}[returncode] for trace in traces)
     assert [trace.tick_id for trace, _, _ in observed] == [1, 2]
     assert observed[1][1] == "NEW"
     second_weather = observed[1][0].schedule.context.weather
@@ -176,7 +175,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
     assert second_weather.type == WeatherType.CLEAR
     assert second_weather.source_fingerprint == first_schedule.context.weather.source_fingerprint
     assert first_schedule.context.weather.last_success_at is None
-    assert "test-key" not in repr(window.traces)
+    assert "test-key" not in repr(traces)
     assert scheduler.thread is not None
     assert {thread_id for _, _, thread_id in observed} == {scheduler.thread.ident}
     assert scheduler.thread.ident != threading.get_ident()

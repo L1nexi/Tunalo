@@ -3,23 +3,12 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from app.version import VERSION
 from core.runtime.profile_manager import ProfileManager
 from core.state.tick_history import TickHistoryStore
-from ui.tick_history import build_tick_window_response
+from ui.tick_history import build_tick_history_document
 
-_REDACTED = "[REDACTED]"
-_SENSITIVE_KEYS = {
-    "api_key",
-    "apikey",
-    "lat",
-    "latitude",
-    "location",
-    "lon",
-    "longitude",
-}
 _EXPORT_DIRECTORY = "tick-history"
 
 
@@ -39,7 +28,7 @@ class TickHistoryExporter:
             TypeError: If a trace carries an unsupported policy evaluation.
         """
         profile = self._profile_manager.get_profile()
-        payload = build_tick_window_response(
+        document = build_tick_history_document(
             self._store.read_window(),
             version=version,
             scenes=profile.scene_catalog() if profile is not None else {},
@@ -48,23 +37,5 @@ class TickHistoryExporter:
         directory = Path(self._data_dir) / _EXPORT_DIRECTORY
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"tick-history-{exported_at.strftime('%Y%m%dT%H%M%S.%fZ')}.json"
-        path.write_text(
-            json.dumps(redact_tick_history_payload(payload), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
         return str(path)
-
-
-def redact_tick_history_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy with credentials and geographic location removed."""
-
-    return _redact_value(payload)
-
-
-def _redact_value(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _REDACTED if key.casefold() in _SENSITIVE_KEYS else _redact_value(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_redact_value(item) for item in value]
-    return value
