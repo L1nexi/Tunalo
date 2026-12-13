@@ -1,24 +1,24 @@
 # 开发与验证
 
-本项目仅支持 Windows，使用仓库根目录的 `.venv/` 进行开发和构建。
+本项目仅支持 Windows，使用仓库根目录的 `.venv/` 进行开发和构建。命令示例显式调用虚拟环境中的 Python，不依赖 shell 自动激活或全局 Python。
 
 ## 环境与依赖
 
 ```powershell
-pip install -r requirements.txt      # 运行依赖
-pip install -r requirements-dev.txt  # 工具与测试依赖
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt      # 运行依赖
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt  # 工具与测试依赖
 ```
 
 ## 本地运行
 
 ```powershell
-python main.py
+.\.venv\Scripts\python.exe main.py
 ```
 
 单独联调设置前端时，先启动本地服务，再在另一个终端启动前端：
 
 ```powershell
-python main.py --api-port 38417
+.\.venv\Scripts\python.exe main.py --api-port 38417
 ```
 
 ```powershell
@@ -30,16 +30,16 @@ npm run dev
 
 ## 测试
 
-pytest 配置以 `pytest.ini` 为准。测试须通过 `.\scripts\test.ps1` 运行；脚本为每次运行分配独立目录以支持并行测试，结束后自动清理，其余参数继续传给 pytest：
+pytest 配置以 `pytest.ini` 为准，常用命令：
 
 ```shell
-.\scripts\test.ps1 tests/core/test_selection_model.py -q  # 运行单个测试文件
-.\scripts\test.ps1 -q                                      # 运行常规测试
-.\scripts\test.ps1 -Tuning -q                              # 只运行调参工具集成测试
-.\scripts\test.ps1 -All -q                                 # 运行全部测试
+.\.venv\Scripts\python.exe -m pytest tests/core/test_selection_model.py -q   # 运行单个测试文件
+.\.venv\Scripts\python.exe -m pytest -q                                      # 运行常规测试
+.\.venv\Scripts\python.exe -m pytest -m tuning -q                            # 只运行调参工具集成测试
+.\.venv\Scripts\python.exe -m pytest -m "" -q                                # 运行全部测试
 ```
 
-调参工具的扫描与绘图测试要遍历完整网格并生成热图，单独运行约 80 秒，因此常规测试默认跳过；指定测试路径时按路径运行。改动 `tools/tuning/` 或场景概率输出后，加 `-Tuning` 验证。
+调参工具的扫描与绘图测试要遍历完整网格并生成热图，单独运行耗时数分钟，常规测试默认跳过。仅在改动 `tools/tuning/` 或场景概率输出后，加 `-m tuning` 验证。
 
 前端界面测试在 `frontend/` 中运行，使用本机 Edge：
 
@@ -64,9 +64,9 @@ npm run test:e2e -- --reporter=line --workers=2
 发布前在本机运行：
 
 ```powershell
-.\scripts\test.ps1 -q
-python -m ruff check .
-python -m ruff format --check .
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m ruff format --check .
 .\scripts\build.bat --no-pause
 ```
 
@@ -91,7 +91,7 @@ python -m ruff format --check .
 
 ```powershell
 .\scripts\build.bat --no-pause
-python scripts\release.py package --tag vx.y.z
+.\.venv\Scripts\python.exe scripts\release.py package --tag vx.y.z
 ```
 
 产物位于 `dist\release\`。
@@ -101,8 +101,8 @@ python scripts\release.py package --tag vx.y.z
 所有 Python 文件修改完后，应用 Ruff 格式化：
 
 ```powershell
-python -m ruff check . --fix
-python -m ruff format .
+.\.venv\Scripts\python.exe -m ruff check . --fix
+.\.venv\Scripts\python.exe -m ruff format .
 ```
 
 前端工作在 `frontend/` 中完成，提交前运行：

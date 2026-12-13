@@ -22,7 +22,7 @@
 
 ## 测试与验证
 
-- `.\scripts\test.ps1 -q`：457 项通过，14 项调参集成测试默认不选入。
+- `.\.venv\Scripts\python.exe -m pytest -q`：457 项通过，14 项调参集成测试默认不选入。
 - `.\.venv\Scripts\python.exe -m ruff check .`：通过。
 - `.\.venv\Scripts\python.exe -m ruff format --check .`：104 个 Python 文件已格式化。
 
