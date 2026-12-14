@@ -9,6 +9,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-14
+
 ### Changed
 
 - **托盘菜单**：「当前活跃」「当前匹配」按概率从高到低列出最多三个场景，超出部分显示为 `+N`（如「工作 · 冬季 · 夜晚 +2」），过长的场景名会截断；「应用匹配」改为「应用当前匹配」，不再重复场景列表。
