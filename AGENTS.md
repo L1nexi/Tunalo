@@ -12,7 +12,7 @@
 
 本项目是面向 Wallpaper Engine 的调度增强用 Windows-only 桌面应用，含核心调度模块、系统托盘入口、本地 API 服务和前端界面。
 
-- `src/app/`：提供应用入口、初始化、日志和版本记录。
+- `src/app/`：提供应用入口、会话组合根（`session.py:AppSession`）、初始化、日志和版本记录。
 - `src/configurations/` 提供用户配置、配置编译、配置持久化和 运行时配置
 - `src/core/` 提供调度器核心模块。
 - `src/server/` 提供本地 API 服务。
@@ -55,7 +55,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 
 定义运行时数据模型及契约。
 
-- `scene.py`：定义场景集合 Scenes、播单绑定 SceneBinding 和场景目录条目 SceneCatalogEntry。
+- `scene.py`：定义场景集合 Scenes 和播单绑定 SceneBinding。
 - `context.py`：定义调度器采集的上下文 Context 和对应的 ContextManager。
 - `selection.py`：定义选择模型，即 Policy 和 Select 阶段的数据模型，定义上下文变量、语义项和显著度。
 - `scheduling.py`：定义 Controller 和 Actuator 的数据模型，包括调度器动作、执行模式、时序状态和完整的 `ScheduleResult`。
@@ -86,6 +86,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 - `scheduler.py`：定义调度器的运行时状态，提供状态流转方法。
 - `persisted.py`：定义需跨进程持久化的调度器状态。
 - `schedule_history.py`：定义最近窗口的调度历史，用于导出分析。
+- `deferral.py`：独立观察者 `DeferralTracker`，统计并合并防打扰推迟轮次与阻断游程。
 - `action_events.py`：按事件类型记录并导出调度器动作。
 
 ### server/

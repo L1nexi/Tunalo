@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import logging
+import os
+import random
+import subprocess
+import sys
+import uuid
+
+from app.context import get_app_root
+from app.event_logger import JsonlEventLogger
+from app.startup import ensure_initial_profile
+from app.version import VERSION
+from app.weather_reminder import WeatherReminder
+from core.runtime.profile_manager import ProfileManager
+from core.runtime.scheduler import Scheduler
+from core.state.schedule_history import ScheduleHistoryStore
+from server.app import build_api_app
+from server.host import APIServer
+from ui.schedule_history import ScheduleHistoryExporter
+from ui.settings_window import SettingsWindowController
+from ui.tray import TrayIcon
+from ui.webview import focus_process_window
+
+logger = logging.getLogger("Tunalo")
+
+
+class AppSession:
+    """Wire and run a single tray-mode application session."""
+
+    def __init__(
+        self,
+        config_dir: str,
+        data_dir: str,
+        *,
+        api_port: int = 0,
+        app_version: str = VERSION,
+        session_id: str | None = None,
+    ) -> None:
+        self.config_dir = config_dir
+        self.data_dir = data_dir
+        self.api_port = api_port
+        self.app_version = app_version
+        self.session_id = session_id if session_id is not None else uuid.uuid4().hex[:12]
+
+    def _spawn_window_subprocess(self, port: int, *, setup: bool = False) -> subprocess.Popen[bytes]:
+        """Spawn a detached webview subprocess loading the local host URL."""
+        from ui.i18n import current_lang
+
+        cmd = [sys.executable]
+        creationflags = 0
+        if getattr(sys, "frozen", False):
+            creationflags = subprocess.CREATE_NO_WINDOW
+        else:
+            cmd.append(os.path.join(get_app_root(), "main.py"))
+        cmd.extend(("--window", f"--port={port}", f"--locale={current_lang}", f"--config={self.config_dir}"))
+        if setup:
+            cmd.append("--setup")
+        return subprocess.Popen(cmd, creationflags=creationflags)
+
+    def run(self) -> None:
+        """Create scheduler, start the local API server, and block on the system tray icon."""
+        logger.info("Tunalo v%s starting (session=%s)...", self.app_version, self.session_id)
+        random_seed = int.from_bytes(os.urandom(8), "big")
+        random.seed(random_seed)
+        logger.info("Random seed: %d", random_seed)
+
+        profile_manager = ProfileManager(self.config_dir)
+        event_logger = JsonlEventLogger(self.data_dir, session_id=self.session_id)
+        scheduler = Scheduler(
+            profile_manager=profile_manager,
+            event_logger=event_logger,
+            app_version=self.app_version,
+        )
+        schedule_history = ScheduleHistoryStore()
+        api_server = APIServer(
+            build_api_app(profile_manager),
+            requested_port=self.api_port,
+        )
+
+        def launch_setup() -> subprocess.Popen[bytes]:
+            logger.info("No Profile found; opening first-run setup.")
+            return self._spawn_window_subprocess(api_server.port, setup=True)
+
+        try:
+            try:
+                api_server.start()
+            except OSError as exc:
+                logger.critical("Failed to start local API server: %s", exc, exc_info=True)
+                TrayIcon.show_startup_error(exc)
+                sys.exit(1)
+
+            profile_ready = ensure_initial_profile(profile_manager, launch_setup)
+            if not profile_ready:
+                logger.info("First-run setup closed before completion.")
+                return
+
+            scheduler.initialize()
+            scheduler.add_tick_listener(schedule_history.update)
+
+            tray = TrayIcon(scheduler)
+            reminder = WeatherReminder(tray.notify_weather_unavailable)
+            scheduler.add_tick_listener(reminder.on_tick)
+            settings_window = SettingsWindowController(
+                spawn=lambda: self._spawn_window_subprocess(api_server.port),
+                focus=focus_process_window,
+            )
+            tray.on_show_settings = settings_window.show
+            tray.on_export_schedule_history = ScheduleHistoryExporter(
+                schedule_history,
+                self.data_dir,
+                profile_manager,
+                session_id=self.session_id,
+            ).export
+            scheduler.start()
+            tray.run()
+        except Exception as exc:
+            logger.critical("Failed to start application: %s", exc, exc_info=True)
+            TrayIcon.show_startup_error(exc)
+        finally:
+            scheduler.stop(reason="app_exit")
+            api_server.stop()

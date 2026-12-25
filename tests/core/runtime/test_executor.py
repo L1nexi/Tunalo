@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import subprocess
 from functools import partial
 from pathlib import Path
@@ -64,3 +65,19 @@ def test_open_playlist_reports_a_command_that_cannot_start_by_its_exception_type
     monkeypatch.setattr("core.runtime.executor.subprocess.Popen", unreachable_wallpaper_engine)
 
     assert executor.open_playlist("Focus") == CommandResult(ok=False, error="exception:OSError")
+
+
+@pytest.mark.parametrize("returncode", [0xC000026B, 0x40010004])
+def test_open_playlist_downgrades_windows_shutdown_exit_codes_to_warning(
+    executor: WEExecutor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    returncode: int,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="Tunalo.Executor")
+    monkeypatch.setattr("core.runtime.executor.subprocess.Popen", partial(ExitedProcess, returncode=returncode))
+
+    assert executor.open_playlist("Focus") == CommandResult(ok=False, error="os_shutdown")
+    records = [record for record in caplog.records if record.name == "Tunalo.Executor"]
+    assert records
+    assert all(record.levelno == logging.WARNING for record in records)

@@ -45,6 +45,8 @@ _ZH: dict[str, str] = {
     "setup_title": "Tunalo 设置",
     "settings_show": "设置",
     "schedule_history_export": "导出近期调度记录",
+    "schedule_history_privacy_title": "导出近期调度记录",
+    "schedule_history_privacy_body": "近期调度记录已导出至：\n{path}\n\n导出文件包含前台窗口标题与进程名，对外分享前请注意隐私。",
 }
 
 _EN: dict[str, str] = {
@@ -91,6 +93,11 @@ _EN: dict[str, str] = {
     "setup_title": "Tunalo Setup",
     "settings_show": "Settings",
     "schedule_history_export": "Export recent schedule history",
+    "schedule_history_privacy_title": "Export Recent Schedule History",
+    "schedule_history_privacy_body": (
+        "Recent schedule history has been exported to:\n{path}\n\n"
+        "This file contains foreground window titles and process names. Please review before sharing."
+    ),
 }
 
 _TRANSLATIONS: dict[Lang, dict[str, str]] = {

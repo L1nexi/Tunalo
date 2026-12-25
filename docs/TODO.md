@@ -2,26 +2,6 @@
 
 ## Open
 
-- [ ] **捕获 Windows 关机／注销事件写入 `stop` 记录**
-  - 功能描述：在托盘宿主层监听 Windows 会话结束事件（`WM_QUERYENDSESSION`／`WM_ENDSESSION`），执行快速优雅停机并写入携带退出原因（如 `user_quit`／`os_shutdown`）的 `stop` 事件；对关机阶段 `keep_alive` 触发的 `0xC000026B` 做降级处理或在停机前止损。
-  - 优先级：P1
-  - 理由：双机 21 个运行会话的 `stop` 事件捕获率为 0%（0/21），用户日常直接关机而非点托盘退出，导致 Event Log 无法区分正常关机与异常崩溃，且运行日志产生大量关机期 `getWallpaper` 伪 `ERROR`。
-
-- [ ] **动作事件补充防打扰推迟摘要与阻断游程（RLE）**
-  - 功能描述：新增独立观察者类 `DeferralTracker`，直接消费 `TickTrace` 追踪自 `timing.ready` 首次为真至最终执行期间的防打扰阻断情况（不侵入 `Controller`），于动作事件的 `disturbance` 中输出总推迟轮次、按 blocker 汇总计数以及按时间顺序游程合并（RLE，带段数上限保护）的阻断区间列表，执行成功提交后重置。
-  - 优先级：P1
-  - 理由：当前 `normal` 模式执行瞬间 `disturbance.blocked_by` 恒为空（1,472/1,472），无法从 Event Log 判断长达数小时的推迟究竟源于 `fullscreen`、`idle` 还是 `cpu`。
-
-- [ ] **Schedule History 契约消歧、导出瘦身、扩容与隐私提示**
-  - 功能描述：消除同一快照内 `summary.active_scenes`（执行后）与 `think.decision.active_scenes`（执行前）的同名异义；精简导出结构（去 `indent=2` 缩进、顶层补充脱敏 `config` 摘要并将 `season_peaks` 并入 `config`、去除重复与零概率冗余字段）；将 `ScheduleHistoryStore` 内存保留容量由 `1200 ticks` 扩至 `7200 ticks`（约 2 小时）；导出成功后通过弹窗提醒用户文件包含原始窗口标题与进程名。
-  - 优先级：P2
-  - 理由：v0.14.0 实测 1,200 轮（20.56 分钟）导出高达 7.55 MB（约 44.5% 为缩进、约 20% 为重复与静态字段），时间窗偏短且同名字段语义冲突已在实测 `APPLY` 轮次中触发。
-
-- [ ] **三类日志关联与输出体验优化**
-  - 功能描述：为每次启动生成统一 `session_id` 并写入运行日志、Event Log 与 Schedule History 顶层；`profile_updated` 补充 `tick_id` 并拆分 `work`／`leisure` 规则计数；简化 `Tunalo.Actions` 运行日志输出（过滤零概率场景、提升扫读可读性）。
-  - 优先级：P2
-  - 理由：便于连续短重启后跨文件对齐三类记录，更清晰地观察活动规则热更新效果并改善 `scheduler.log` 可读性。
-
 - [ ] **修正同页校验后的字段焦点**
   - 功能描述：在活动识别页填写尚未添加的进程文字，直接点击「保存并应用」后，等待字段错误渲染，再将焦点移至无效输入框。
   - 优先级：P3
@@ -49,6 +29,26 @@
   - 理由：工程量中小，但是需要评估这一块的需求。
 
 ## Completed
+
+- [x] **捕获 Windows 关机／注销事件写入 `stop` 记录**
+  - 功能描述：在托盘宿主层监听 `WM_QUERYENDSESSION`（返回 `1` 放行关机）与 `WM_ENDSESSION`，限期停机并写入带 `reason` 的 `stop` 事件；对 `0xC000026B` / `0x40010004` 降级为警告并返回 `os_shutdown`。
+  - 优先级：P1
+  - 状态：2026-12-26 已实现，待审阅。
+
+- [x] **动作事件补充防打扰推迟摘要与阻断游程（RLE）**
+  - 功能描述：新增独立观察者 `DeferralTracker`，经 `ActionEventWriter` 消费 `TickTrace` 记录 `NORMAL` 就绪被阻断轮次及 RLE 区间（上限 32 段，超限置 `truncated=True`），执行成功后清零。
+  - 优先级：P1
+  - 状态：2026-12-26 已实现，待审阅。
+
+- [x] **Schedule History 契约消歧、导出瘦身、扩容与隐私提示**
+  - 功能描述：内存保留容量扩至 `7200` 轮；导出改为紧凑 JSON，顶层经 `ProfileManager.get_config()` 输出含 `season.peaks` 与 `scenes` 的 `config`；消除 `active_scenes` 同名异义（`active_scenes_before` / `active_scenes_after`）；导出成功后弹窗提醒隐私边界再打开文件。
+  - 优先级：P2
+  - 状态：2026-12-26 已实现，待审阅。
+
+- [x] **三类日志关联与输出体验优化**
+  - 功能描述：新增 `AppSession` 统一生成并接线 `session_id` 到启动日志、Event Log 与 Schedule History；`profile_updated` 补 `tick_id` 与工作／休闲规则数；`Tunalo.Actions` 日志过滤零概率并解析可读场景名。
+  - 优先级：P2
+  - 状态：2026-12-26 已实现，待审阅。
 
 - [x] **校准降水天气显著度标尺**
   - 功能描述：将 [weather.py](../src/core/policies/weather.py) 中全部降雨与降雪类型（自 `light_drizzle`、`light_snow`、`snow_grains`、`light_snow_shower` 起）的正向支持值整体抬升至 `positive_boundary`（`0.9`）及以上（保留 `RAIN`/`SNOW` 的 `1.0` 参照锚点），并同步修订 [ADR-0004](adr/0004-context-salience-and-observation-boundaries.md)。

@@ -185,7 +185,10 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
     records = [json.loads(line) for path in sorted(tmp_path.glob("events-*.jsonl")) for line in path.read_text(encoding="utf-8").splitlines()]
     action_type = "scenes_applied" if returncode == 0 else "actuation_failed"
     assert [record["type"] for record in records] == ["start", action_type, "profile_updated", action_type, "stop"]
-    started, first, updated, second, _stopped = records
+    assert {record["session_id"] for record in records} == {event_logger.session_id}
+    started, first, updated, second, stopped = records
+    assert stopped["data"] == {"reason": "user_quit"}
+    assert updated["data"]["tick_id"] == 1
     assert [
         (record["data"]["tick_id"], record["data"]["mode"], record["data"]["selected_scene"], record["data"]["target_playlist"])
         for record in (first, second)
@@ -214,8 +217,8 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
                 *expected,
                 "mode=recovery",
                 f"executed={returncode == 0}",
-                "selected_scene='work'",
-                "probabilities={'work': 1.0}",
+                "selected_scene='工作'",
+                "probabilities={'工作': 1.0}",
                 *failure,
             )
         )
@@ -268,3 +271,30 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
     for worker in weather_threads:
         worker.join(timeout=1)
         assert not worker.is_alive()
+
+
+def test_stop_with_timeout_records_reason_once_even_when_worker_is_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    event_logger = JsonlEventLogger(str(tmp_path), session_id="shutdown01")
+    scheduler = Scheduler(ProfileManager(str(tmp_path)), event_logger, app_version="1.2.3")
+    monkeypatch.setattr("core.state.persisted.open", lambda *_args, **_kwargs: open(tmp_path / "state.json", "w", encoding="utf-8"), raising=False)
+
+    release = threading.Event()
+    worker = threading.Thread(target=release.wait, args=(5.0,), daemon=True)
+    worker.start()
+    scheduler.running = True
+    scheduler.thread = worker
+
+    try:
+        started_at = time.monotonic()
+        scheduler.stop(reason="os_shutdown", timeout=0.05)
+        elapsed = time.monotonic() - started_at
+        scheduler.stop(reason="app_exit")
+    finally:
+        release.set()
+        worker.join(timeout=1)
+
+    assert elapsed < 1.0
+    records = [json.loads(line) for line in next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8").splitlines()]
+    assert [(record["session_id"], record["type"], record["data"]) for record in records] == [
+        ("shutdown01", "stop", {"reason": "os_shutdown"}),
+    ]

@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict
 
 from app.version import VERSION
 from core.models.context import SunTimesData, WeatherData
-from core.models.scene import SceneCatalogEntry
 from core.models.scheduling import (
     Action,
     Blocker,
@@ -19,7 +18,7 @@ from core.models.scheduling import (
     FactualPlaylistStatus,
     TimingEvaluation,
 )
-from core.models.selection import ActivityEvaluation, PolicyEvaluation, SeasonEvaluation, TimeEvaluation, WeatherEvaluation
+from core.models.selection import ActivityEvaluation, TimeEvaluation, WeatherEvaluation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.runtime.profile_manager import ProfileManager
@@ -45,6 +44,10 @@ def _rounded_ranking(values: dict[str, float]) -> dict[str, float]:
     return {item: _round_float(value) for item, value in sorted(values.items(), key=lambda item: (-item[1], item[0]))}
 
 
+def _positive_ranking(values: dict[str, float]) -> dict[str, float]:
+    return {item: _round_float(value) for item, value in sorted(values.items(), key=lambda item: (-item[1], item[0])) if value > 0}
+
+
 class ExportDto(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -54,16 +57,9 @@ class WindowSnapshotDto(ExportDto):
     title: str
 
 
-class IdleSnapshotDto(ExportDto):
-    seconds: float
-
-
-class CpuSnapshotDto(ExportDto):
-    average_percent: float
-
-
 class WeatherSnapshotDto(ExportDto):
     available: bool
+    mapped: bool
     type: WeatherType | None
     last_success_at: float | None
 
@@ -84,77 +80,28 @@ class ActivityDetailsDto(ExportDto):
     match_source: str
     matched_rule: str | None
     matched_tag: str | None
-    window_title: str
-    process: str
     observation_counts: dict[str, int]
 
 
-class TimeDetailsDto(ExportDto):
+class TimeSnapshotDto(ExportDto):
     hour: float
     virtual_hour: float | None
     day_start_hour: float | None
     night_start_hour: float | None
-    peaks: dict[str, float]
-
-
-class SeasonDetailsDto(ExportDto):
-    day_of_year: int
-    peaks: dict[str, int]
-
-
-class WeatherDetailsDto(ExportDto):
-    weather_type: WeatherType | None
-    available: bool
-    mapped: bool
-
-
-class BaseEvaluationDto(ExportDto):
-    policy_id: str
-    salience: dict[str, float]
-
-
-class ActivityEvaluationDto(BaseEvaluationDto):
-    details: ActivityDetailsDto
-
-
-class TimeEvaluationDto(BaseEvaluationDto):
-    details: TimeDetailsDto
-
-
-class SeasonEvaluationDto(BaseEvaluationDto):
-    details: SeasonDetailsDto
-
-
-class WeatherEvaluationDto(BaseEvaluationDto):
-    details: WeatherDetailsDto
-
-
-EvaluationDto = ActivityEvaluationDto | TimeEvaluationDto | SeasonEvaluationDto | WeatherEvaluationDto
 
 
 class DisturbanceEvaluationDto(ExportDto):
     allowed: bool
     blocked_by: list[Blocker]
-    idle_seconds: float
-    idle_threshold: float
-    cpu_percent: float
-    cpu_threshold: float | None
-    fullscreen: bool
 
 
 class TimingEvaluationDto(ExportDto):
     ready: bool
     distance: float | None
-    reference_distance: float
     interval: float | None
     elapsed: float
     startup_remaining: float
     remaining: float | None
-
-
-class ControllerDto(ExportDto):
-    timing: TimingEvaluationDto
-    disturbance: DisturbanceEvaluationDto
 
 
 class FactualPlaylistDto(ExportDto):
@@ -171,8 +118,8 @@ class ActionDecisionDto(ExportDto):
     action: Action
     executed: bool
     error: str | None
-    active_scenes: list[str]
-    target_scenes: list[str]
+    active_scenes_before: list[str]
+    active_scenes_after: list[str]
     candidate_scenes: list[str]
     target_playlist: str | None
     selected_scene: str | None
@@ -188,8 +135,8 @@ class SelectionExplanationDto(ExportDto):
 
 class SenseSnapshotDto(ExportDto):
     window: WindowSnapshotDto
-    idle: IdleSnapshotDto
-    cpu: CpuSnapshotDto
+    idle_seconds: float
+    cpu_percent: float
     fullscreen: bool
     weather: WeatherSnapshotDto
     sun_times: SunTimesSnapshotDto
@@ -198,9 +145,11 @@ class SenseSnapshotDto(ExportDto):
 
 class ThinkSnapshotDto(ExportDto):
     salience: dict[str, float]
+    activity: ActivityDetailsDto | None
+    time: TimeSnapshotDto | None
     selection: SelectionExplanationDto
-    policies: list[EvaluationDto]
-    controller: ControllerDto
+    timing: TimingEvaluationDto
+    disturbance: DisturbanceEvaluationDto
     decision: ActionDecisionDto
 
 
@@ -208,21 +157,11 @@ class ActSnapshotDto(ExportDto):
     scene_probabilities: dict[str, float]
 
 
-class TickSummaryDto(ExportDto):
+class TickSnapshotDto(ExportDto):
     tick_id: int
     ts: float
-    selection_reason: str
-    active_scenes: list[str]
-    candidate_scenes: list[str]
-    action: Action
     paused: bool
     pause_until: float
-    executed: bool
-    has_event: bool
-
-
-class TickSnapshotDto(ExportDto):
-    summary: TickSummaryDto
     sense: SenseSnapshotDto
     think: ThinkSnapshotDto
     act: ActSnapshotDto
@@ -230,8 +169,10 @@ class TickSnapshotDto(ExportDto):
 
 class ScheduleHistoryDocumentDto(ExportDto):
     version: str
+    session_id: str | None
+    exported_at: str
+    config: dict[str, object] | None
     ticks: list[TickSnapshotDto]
-    scenes: dict[str, SceneCatalogEntry]
 
 
 def _factual_playlist(state: FactualPlaylistState) -> FactualPlaylistDto:
@@ -244,15 +185,17 @@ def _factual_playlist(state: FactualPlaylistState) -> FactualPlaylistDto:
     )
 
 
-def _weather_snapshot(weather: WeatherData | None) -> WeatherSnapshotDto:
+def _weather_snapshot(weather: WeatherData | None, *, mapped: bool) -> WeatherSnapshotDto:
     if weather is None:
         return WeatherSnapshotDto(
             available=False,
+            mapped=False,
             type=None,
             last_success_at=None,
         )
     return WeatherSnapshotDto(
         available=weather.type is not None,
+        mapped=mapped,
         type=weather.type,
         last_success_at=weather.last_success_at,
     )
@@ -274,67 +217,12 @@ def _clock_snapshot(local_time: time.struct_time) -> ClockSnapshotDto:
     )
 
 
-def _policy_base_dto(policy: PolicyEvaluation) -> BaseEvaluationDto:
-    return BaseEvaluationDto(policy_id=policy.policy_id, salience=_rounded_ranking(policy.salience))
-
-
-def _policy_snapshot(policy: PolicyEvaluation) -> EvaluationDto:
-    base_dto = _policy_base_dto(policy)
-    base_kwargs = base_dto.model_dump()
-    if isinstance(policy, ActivityEvaluation):
-        return ActivityEvaluationDto(
-            **base_kwargs,
-            details=ActivityDetailsDto(
-                match_source=policy.details.match_source,
-                matched_rule=policy.details.matched_rule,
-                matched_tag=policy.details.matched_tag,
-                window_title=policy.details.window_title,
-                process=policy.details.process,
-                observation_counts=policy.details.observation_counts,
-            ),
-        )
-    if isinstance(policy, TimeEvaluation):
-        return TimeEvaluationDto(
-            **base_kwargs,
-            details=TimeDetailsDto(
-                hour=_round_float(policy.details.hour),
-                virtual_hour=_round_float(policy.details.virtual_hour),
-                day_start_hour=_round_float(policy.details.day_start_hour),
-                night_start_hour=_round_float(policy.details.night_start_hour),
-                peaks={key: _round_float(value) for key, value in sorted(policy.details.peaks.items())},
-            ),
-        )
-    if isinstance(policy, SeasonEvaluation):
-        return SeasonEvaluationDto(
-            **base_kwargs,
-            details=SeasonDetailsDto(
-                day_of_year=policy.details.day_of_year,
-                peaks=dict(sorted(policy.details.peaks.items())),
-            ),
-        )
-    if isinstance(policy, WeatherEvaluation):
-        return WeatherEvaluationDto(
-            **base_kwargs,
-            details=WeatherDetailsDto(
-                weather_type=policy.details.weather_type,
-                available=policy.details.available,
-                mapped=policy.details.mapped,
-            ),
-        )
-    raise TypeError(f"Unsupported policy evaluation type: {type(policy)!r}")
-
-
 def _disturbance_evaluation(
     evaluation: DisturbanceEvaluation,
 ) -> DisturbanceEvaluationDto:
     return DisturbanceEvaluationDto(
         allowed=evaluation.allowed,
         blocked_by=list(evaluation.blocked_by),
-        idle_seconds=_round_float(evaluation.idle_seconds),
-        idle_threshold=_round_float(evaluation.idle_threshold),
-        cpu_percent=_round_float(evaluation.cpu_percent),
-        cpu_threshold=_round_float(evaluation.cpu_threshold),
-        fullscreen=evaluation.fullscreen,
     )
 
 
@@ -342,7 +230,6 @@ def _timing_evaluation(evaluation: TimingEvaluation) -> TimingEvaluationDto:
     return TimingEvaluationDto(
         ready=evaluation.ready,
         distance=_round_float(evaluation.distance),
-        reference_distance=_round_float(evaluation.reference_distance),
         interval=_round_float(evaluation.interval),
         elapsed=_round_float(evaluation.elapsed),
         startup_remaining=_round_float(evaluation.startup_remaining),
@@ -356,36 +243,50 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
     selection = schedule.selection
     decision = schedule.decision
     action = schedule.action
-    target_scene_ids = schedule.target.ids()
-    has_event = decision.action == Action.APPLY
+    activity_eval = next((policy for policy in selection.policy_evaluations if isinstance(policy, ActivityEvaluation)), None)
+    time_eval = next((policy for policy in selection.policy_evaluations if isinstance(policy, TimeEvaluation)), None)
+    weather_eval = next((policy for policy in selection.policy_evaluations if isinstance(policy, WeatherEvaluation)), None)
+    mapped = weather_eval.details.mapped if weather_eval is not None else False
 
     return TickSnapshotDto(
-        summary=TickSummaryDto(
-            tick_id=trace.tick_id,
-            ts=trace.ts,
-            selection_reason=selection.reason,
-            active_scenes=target_scene_ids,
-            candidate_scenes=selection.scenes.ids(),
-            action=decision.action,
-            paused=trace.paused,
-            pause_until=trace.pause_until,
-            executed=action.executed,
-            has_event=has_event,
-        ),
+        tick_id=trace.tick_id,
+        ts=trace.ts,
+        paused=trace.paused,
+        pause_until=trace.pause_until,
         sense=SenseSnapshotDto(
             window=WindowSnapshotDto(
                 process=context.window.process or "",
                 title=context.window.title or "",
             ),
-            idle=IdleSnapshotDto(seconds=_round_float(context.idle)),
-            cpu=CpuSnapshotDto(average_percent=_round_float(context.cpu)),
+            idle_seconds=_round_float(context.idle),
+            cpu_percent=_round_float(context.cpu),
             fullscreen=context.fullscreen,
-            weather=_weather_snapshot(context.weather),
+            weather=_weather_snapshot(context.weather, mapped=mapped),
             sun_times=_sun_times_snapshot(context.sun_times),
             clock=_clock_snapshot(context.time),
         ),
         think=ThinkSnapshotDto(
             salience=_rounded_ranking(selection.salience),
+            activity=(
+                ActivityDetailsDto(
+                    match_source=activity_eval.details.match_source,
+                    matched_rule=activity_eval.details.matched_rule,
+                    matched_tag=activity_eval.details.matched_tag,
+                    observation_counts=activity_eval.details.observation_counts,
+                )
+                if activity_eval is not None
+                else None
+            ),
+            time=(
+                TimeSnapshotDto(
+                    hour=_round_float(time_eval.details.hour),
+                    virtual_hour=_round_float(time_eval.details.virtual_hour),
+                    day_start_hour=_round_float(time_eval.details.day_start_hour),
+                    night_start_hour=_round_float(time_eval.details.night_start_hour),
+                )
+                if time_eval is not None
+                else None
+            ),
             selection=SelectionExplanationDto(
                 reason=selection.reason,
                 selected_tier=selection.selected_tier,
@@ -393,52 +294,62 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
                 variable_budgets={variable: _round_float(budget) for variable, budget in selection.variable_budgets.items()},
                 excluded_scenes={scene_id: sorted(items) for scene_id, items in selection.excluded_scenes.items()},
             ),
-            policies=[_policy_snapshot(policy) for policy in selection.policy_evaluations],
-            controller=ControllerDto(
-                timing=_timing_evaluation(decision.timing),
-                disturbance=_disturbance_evaluation(decision.disturbance),
-            ),
+            timing=_timing_evaluation(decision.timing),
+            disturbance=_disturbance_evaluation(decision.disturbance),
             decision=ActionDecisionDto(
                 mode=schedule.mode_evaluation.mode,
                 factual_playlist=_factual_playlist(schedule.mode_evaluation.factual_playlist),
                 action=decision.action,
                 executed=action.executed,
                 error=action.error,
-                active_scenes=decision.timing.active_scenes.ids(),
-                target_scenes=target_scene_ids,
+                active_scenes_before=decision.timing.active_scenes.ids(),
+                active_scenes_after=schedule.target.ids(),
                 candidate_scenes=decision.target.ids(),
                 target_playlist=_playlist_or_none(action.target_playlist),
                 selected_scene=action.selected_scene,
             ),
         ),
-        act=ActSnapshotDto(scene_probabilities=_rounded_ranking(selection.probabilities)),
+        act=ActSnapshotDto(scene_probabilities=_positive_ranking(selection.probabilities)),
     )
 
 
 class ScheduleHistoryExporter:
-    """Own writing the retained ticks and the current scene catalog to a file."""
+    """Own writing the retained ticks and the current runtime diagnostic config to a file."""
 
-    def __init__(self, store: ScheduleHistoryStore, data_dir: str, profile_manager: ProfileManager) -> None:
+    def __init__(
+        self,
+        store: ScheduleHistoryStore,
+        data_dir: str,
+        profile_manager: ProfileManager,
+        *,
+        session_id: str | None = None,
+    ) -> None:
         self._store = store
         self._data_dir = data_dir
         self._profile_manager = profile_manager
+        self._session_id = session_id
 
     def export(self, *, now: datetime | None = None, version: str = VERSION) -> str:
-        """Write all currently retained ticks to a timestamped file.
+        """Write all currently retained ticks to a compact timestamped JSON file.
 
         Raises:
             OSError: If the export directory or file cannot be written.
-            TypeError: If a trace carries an unsupported policy evaluation.
         """
-        profile = self._profile_manager.get_profile()
+        config = self._profile_manager.get_config()
+        exported_at = (now or datetime.now(UTC)).astimezone(UTC)
         document = ScheduleHistoryDocumentDto(
             version=version,
+            session_id=self._session_id,
+            exported_at=exported_at.isoformat(timespec="seconds"),
+            config=config.diagnostic_summary() if config is not None else None,
             ticks=[map_tick_snapshot(trace) for trace in self._store.read_window()],
-            scenes=profile.scene_catalog() if profile is not None else {},
         )
-        exported_at = (now or datetime.now(UTC)).astimezone(UTC)
         directory = Path(self._data_dir) / _EXPORT_DIRECTORY
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{_EXPORT_DIRECTORY}-{exported_at.strftime('%Y%m%dT%H%M%S.%fZ')}.json"
-        path.write_text(json.dumps(document.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        path.write_text(
+            json.dumps(document.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
         return str(path)

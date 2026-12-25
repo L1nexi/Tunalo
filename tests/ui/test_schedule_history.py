@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import getpass
 import json
 import time
 from datetime import UTC, datetime
@@ -25,7 +26,16 @@ from core.models.scheduling import (
     ScheduleResult,
     TimingEvaluation,
 )
-from core.models.selection import ActivityDetails, ActivityEvaluation, ContextVariable, PolicyEvaluation, Selection, SemanticItem
+from core.models.selection import (
+    ActivityDetails,
+    ActivityEvaluation,
+    ContextVariable,
+    PolicyEvaluation,
+    Selection,
+    SemanticItem,
+    TimeDetails,
+    TimeEvaluation,
+)
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.policies.weather import WeatherPolicy
@@ -35,40 +45,50 @@ from ui.schedule_history import ScheduleHistoryExporter
 
 LOCAL_WE_CONFIG = "C:/Users/Someone/AppData/Roaming/Wallpaper Engine/config.json"
 WEATHER_SOURCE = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-
-PROFILE = Profile.model_validate(
-    {
-        "wallpaper_engine_path": "C:/fixture/wallpaper64.exe",
-        "weather": {"location": {"latitude": 31.23, "longitude": 121.47}},
-        "scenes": {
-            "day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
-            "rain": {"name": "雨天", "associations": {"weather": ["snow", "rain"]}, "playlist": "RAIN"},
-        },
-    }
-)
+EXPORT_TIME = datetime(2026, 9, 5, 1, 2, 3, 456789, tzinfo=UTC)
 
 
-def idle_timing() -> TimingEvaluation:
+def _profile_with_executable(executable: Path) -> Profile:
+    return Profile.model_validate(
+        {
+            "wallpaper_engine_path": str(executable),
+            "weather": {"location": {"latitude": 31.23, "longitude": 121.47}},
+            "scenes": {
+                "day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
+                "rain": {"name": "雨天", "associations": {"weather": ["snow", "rain"]}, "playlist": "RAIN"},
+            },
+            "activity": {"work_processes": ["SecretProject"], "leisure_title_keywords": ["YouTube"]},
+        }
+    )
+
+
+def _idle_timing() -> TimingEvaluation:
     return TimingEvaluation(
         active_scenes=Scenes(["focus"]),
         distance=None,
-        reference_distance=0.0,
+        reference_distance=0.25,
         interval=None,
         elapsed=0.0,
         startup_remaining=0.0,
     )
 
 
-def rejected_manual_apply() -> TickTrace:
+def _rejected_manual_apply() -> TickTrace:
     return TickTrace(
         tick_id=1,
         ts=1714800001.0,
         paused=False,
         pause_until=0.0,
         schedule=ScheduleResult(
-            context=Context(weather=WeatherData(type=WeatherType.RAIN, last_success_at=1714790000.0, source_fingerprint=WEATHER_SOURCE)),
+            context=Context(
+                window=WindowData(process="code.exe", title="Secret Window"),
+                idle=12.5,
+                cpu=27.25,
+                fullscreen=False,
+                weather=WeatherData(type=WeatherType.RAIN, last_success_at=1714790000.0, source_fingerprint=WEATHER_SOURCE),
+            ),
             selection=Selection(
-                probabilities={"day_work": 0.25, "rain": 0.75},
+                probabilities={"day_work": 0.25, "rain": 0.75, "unused": 0.0},
                 salience={SemanticItem.WORK: 0.9, SemanticItem.RAIN: 2.43816},
                 reason="preference",
                 selected_tier=1,
@@ -83,9 +103,16 @@ def rejected_manual_apply() -> TickTrace:
                             matched_rule="code",
                             matched_tag="work",
                             process="code.exe",
+                            window_title="Secret Window",
                             observation_counts={"work": 400, "other": 200},
                         ),
-                    )
+                    ),
+                    TimeEvaluation(
+                        policy_id="time",
+                        salience={SemanticItem.DAY: 0.8},
+                        details=TimeDetails(hour=12.5, virtual_hour=6.5, day_start_hour=6.0, night_start_hour=18.0, peaks={"day": 12.0}),
+                    ),
+                    WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
                 ],
             ),
             mode_evaluation=ModeEvaluation(
@@ -101,16 +128,16 @@ def rejected_manual_apply() -> TickTrace:
             decision=Decision(
                 action=Action.APPLY,
                 target=Scenes(["rain", "day_work"]),
-                timing=idle_timing(),
+                timing=_idle_timing(),
                 disturbance=DisturbanceEvaluation(),
-                probabilities={"rain": 0.75, "day_work": 0.25},
+                probabilities={"rain": 0.75, "day_work": 0.25, "unused": 0.0},
             ),
             action=ActionResult(target_playlist="Rain", selected_scene="rain", executed=False, error="playlist_not_found"),
         ),
     )
 
 
-def timed_pause() -> TickTrace:
+def _timed_pause() -> TickTrace:
     return TickTrace(
         tick_id=2,
         ts=1714800002.0,
@@ -120,7 +147,7 @@ def timed_pause() -> TickTrace:
             context=Context(),
             selection=Selection(probabilities={}, salience={}, reason="no_safe_scenes"),
             mode_evaluation=ModeEvaluation(mode=DecisionMode.PAUSE),
-            decision=Decision(action=Action.PAUSE, target=Scenes(), timing=idle_timing(), disturbance=DisturbanceEvaluation()),
+            decision=Decision(action=Action.PAUSE, target=Scenes(), timing=_idle_timing(), disturbance=DisturbanceEvaluation()),
             action=ActionResult(),
         ),
     )
@@ -161,7 +188,7 @@ def _make_trace(
                 time=current_time,
             ),
             selection=Selection(
-                probabilities={matched_scene: 1} if matched_scene else {},
+                probabilities={matched_scene: 1.0, "zero_scene": 0.0} if matched_scene else {},
                 salience={"work": 0.8, "rain": 0.4},
                 reason="best_effort",
                 policy_evaluations=policy_evaluations or [],
@@ -191,91 +218,110 @@ def _make_trace(
     )
 
 
-def profile_manager(tmp_path: Path) -> ProfileManager:
-    ProfileStore(str(tmp_path)).commit(PROFILE)
+def _profile_manager(tmp_path: Path) -> ProfileManager:
+    executable = tmp_path / "wallpaper64.exe"
+    executable.write_text("fake", encoding="utf-8")
+    (tmp_path / "config.json").write_text(
+        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["a"]}, {"name": "RAIN", "items": ["b"]}]}}}),
+        encoding="utf-8",
+    )
+    ProfileStore(str(tmp_path)).commit(_profile_with_executable(executable))
     manager = ProfileManager(str(tmp_path))
     manager.load_initial_profile()
+    manager.compile_initial_config()
     return manager
 
 
-def exported_ticks(tmp_path: Path, traces: list[TickTrace]) -> dict[str, Any]:
+def _exported(tmp_path: Path, traces: list[TickTrace], *, session_id: str | None = "sess12345678") -> tuple[str, dict[str, Any]]:
     store = ScheduleHistoryStore()
     for trace in traces:
         store.update(trace)
-    path = ScheduleHistoryExporter(store, str(tmp_path), profile_manager(tmp_path)).export(version="1.2.3")
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    path = ScheduleHistoryExporter(store, str(tmp_path), _profile_manager(tmp_path), session_id=session_id).export(
+        now=EXPORT_TIME,
+        version="1.2.3",
+    )
+    raw = Path(path).read_text(encoding="utf-8")
+    return raw, json.loads(raw)
 
 
 @pytest.fixture
-def exported(tmp_path: Path) -> dict[str, Any]:
-    return exported_ticks(tmp_path, [rejected_manual_apply(), timed_pause()])
+def exported(tmp_path: Path) -> tuple[str, dict[str, Any]]:
+    return _exported(tmp_path, [_rejected_manual_apply(), _timed_pause()])
 
 
-def test_export_writes_an_empty_window_without_a_profile(tmp_path: Path) -> None:
-    path = ScheduleHistoryExporter(ScheduleHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path))).export(version="1.2.3")
-
-    assert json.loads(Path(path).read_text(encoding="utf-8")) == {"version": "1.2.3", "ticks": [], "scenes": {}}
-
-
-def test_export_ends_the_file_with_a_newline(tmp_path: Path) -> None:
-    path = ScheduleHistoryExporter(ScheduleHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path))).export()
-
-    assert Path(path).read_text(encoding="utf-8").endswith("\n")
-
-
-def test_export_writes_a_timestamped_file_under_the_data_directory(tmp_path: Path) -> None:
+def test_store_retains_7200_ticks_by_default() -> None:
     store = ScheduleHistoryStore()
-    store.update(
-        TickTrace(
-            tick_id=7,
-            ts=1.0,
-            paused=False,
-            pause_until=0.0,
-            schedule=ScheduleResult(
-                context=Context(sun_times=SunTimesData(sunrise=1714800000, sunset=1714843200)),
-                selection=Selection(probabilities={}, salience={}, reason="no_safe_scenes"),
-                mode_evaluation=ModeEvaluation(mode=DecisionMode.NORMAL),
-                decision=Decision(
-                    action=Action.NOOP,
-                    target=Scenes(),
-                    timing=TimingEvaluation(
-                        active_scenes=Scenes(),
-                        distance=None,
-                        reference_distance=0.25,
-                        interval=None,
-                        elapsed=0.0,
-                        startup_remaining=0.0,
-                    ),
-                    disturbance=DisturbanceEvaluation(),
-                ),
-                action=ActionResult(),
-            ),
-        )
+    for tick_id in range(1, 7206):
+        store.update(_make_trace(tick_id=tick_id))
+
+    window = store.read_window()
+    assert len(window) == 7200
+    assert (window[0].tick_id, window[-1].tick_id) == (6, 7205)
+
+
+def test_export_writes_an_empty_compact_window_without_a_compiled_config(tmp_path: Path) -> None:
+    path = ScheduleHistoryExporter(ScheduleHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path)), session_id="empty0000001").export(
+        now=EXPORT_TIME,
+        version="1.2.3",
     )
-    exporter = ScheduleHistoryExporter(store, str(tmp_path), ProfileManager(str(tmp_path)))
 
-    path = exporter.export(now=datetime(2026, 9, 5, 1, 2, 3, 456789, tzinfo=UTC))
-
+    raw = Path(path).read_text(encoding="utf-8")
     assert path == str(tmp_path / "schedule-history" / "schedule-history-20260905T010203.456789Z.json")
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    assert payload["ticks"][0]["summary"]["tick_id"] == 7
-    assert payload["ticks"][0]["think"]["decision"]["mode"] == "normal"
-    assert payload["ticks"][0]["sense"]["sun_times"] == {"available": True, "sunrise": 1714800000, "sunset": 1714843200}
-    assert payload["ticks"][0]["sense"]["weather"] == {"available": False, "type": None, "last_success_at": None}
+    assert raw.endswith("\n")
+    assert "\n  " not in raw
+    assert json.loads(raw) == {
+        "version": "1.2.3",
+        "session_id": "empty0000001",
+        "exported_at": "2026-09-05T01:02:03+00:00",
+        "config": None,
+        "ticks": [],
+    }
 
 
-def test_export_names_its_version_and_scene_catalog(exported: dict[str, Any]) -> None:
-    assert (exported["version"], exported["scenes"]) == (
-        "1.2.3",
-        {
-            "day_work": {"name": "日间工作", "playlist": "WORK", "associations": {"time": ["day"], "activity": ["work"]}},
-            "rain": {"name": "雨天", "playlist": "RAIN", "associations": {"weather": ["rain", "snow"]}},
-        },
-    )
+def test_export_carries_session_metadata_and_runtime_config_summary(exported: tuple[str, dict[str, Any]]) -> None:
+    raw, payload = exported
+
+    assert "\n  " not in raw
+    assert payload["version"] == "1.2.3"
+    assert payload["session_id"] == "sess12345678"
+    assert payload["exported_at"] == "2026-09-05T01:02:03+00:00"
+    assert "scenes" not in payload
+    assert payload["config"]["scenes"] == {
+        "day_work": {"name": "日间工作", "playlist": "WORK", "associations": {"time": ["day"], "activity": ["work"]}},
+        "rain": {"name": "雨天", "playlist": "RAIN", "associations": {"weather": ["rain", "snow"]}},
+    }
+    assert payload["config"]["season"] == {"peaks": {"spring": 80, "summer": 172, "autumn": 265, "winter": 355}}
+    assert payload["config"]["activity"]["work_matcher_count"] == 1
+    assert payload["config"]["activity"]["leisure_matcher_count"] == 1
 
 
-def test_export_records_the_decision_and_why_it_failed(exported: dict[str, Any]) -> None:
-    assert exported["ticks"][0]["think"]["decision"] == {
+def test_export_flattens_ticks_removes_redundancy_and_disambiguates_active_scenes(exported: tuple[str, dict[str, Any]]) -> None:
+    _, payload = exported
+    first, second = payload["ticks"]
+
+    assert "summary" not in first
+    assert (first["tick_id"], first["ts"], first["paused"], first["pause_until"]) == (1, 1714800001.0, False, 0.0)
+    assert (second["tick_id"], second["paused"], second["pause_until"]) == (2, True, 1714803600.0)
+
+    assert first["sense"]["idle_seconds"] == 12.5
+    assert first["sense"]["cpu_percent"] == 27.25
+    assert first["sense"]["weather"] == {"available": True, "mapped": True, "type": "rain", "last_success_at": 1714790000.0}
+
+    think = first["think"]
+    assert "policies" not in think
+    assert "controller" not in think
+    assert "reference_distance" not in think["timing"]
+    assert think["disturbance"] == {"allowed": True, "blocked_by": []}
+    assert think["activity"] == {
+        "match_source": "process",
+        "matched_rule": "code",
+        "matched_tag": "work",
+        "observation_counts": {"work": 400, "other": 200},
+    }
+    assert think["time"] == {"hour": 12.5, "virtual_hour": 6.5, "day_start_hour": 6.0, "night_start_hour": 18.0}
+    assert list(think["salience"].items()) == [("rain", 2.4382), ("work", 0.9)]
+    assert list(first["act"]["scene_probabilities"].items()) == [("rain", 0.75), ("day_work", 0.25)]
+    assert think["decision"] == {
         "mode": "manual",
         "factual_playlist": {
             "status": "playlist",
@@ -287,156 +333,55 @@ def test_export_records_the_decision_and_why_it_failed(exported: dict[str, Any])
         "action": "apply",
         "executed": False,
         "error": "playlist_not_found",
-        "active_scenes": ["focus"],
-        "target_scenes": ["focus"],
+        "active_scenes_before": ["focus"],
+        "active_scenes_after": ["focus"],
         "candidate_scenes": ["rain", "day_work"],
         "target_playlist": "Rain",
         "selected_scene": "rain",
     }
 
 
-def test_export_ranks_salience_and_scene_probabilities_from_largest_to_smallest(exported: dict[str, Any]) -> None:
-    tick = exported["ticks"][0]
+def test_export_keeps_local_paths_location_weather_source_and_activity_rules_out_of_the_file(exported: tuple[str, dict[str, Any]]) -> None:
+    raw, _ = exported
 
-    assert (list(tick["think"]["salience"].items()), list(tick["act"]["scene_probabilities"].items())) == (
-        [("rain", 2.4382), ("work", 0.9)],
-        [("rain", 0.75), ("day_work", 0.25)],
-    )
-
-
-def test_export_shows_how_the_selection_chance_was_shared_between_variables(exported: dict[str, Any]) -> None:
-    assert exported["ticks"][0]["think"]["selection"] == {
-        "reason": "preference",
-        "selected_tier": 1,
-        "sources": ["weather", "activity"],
-        "variable_budgets": {"weather": 0.75, "activity": 0.25},
-        "excluded_scenes": {},
-    }
+    assert [
+        private for private in (LOCAL_WE_CONFIG, "wallpaper64.exe", "31.23", "121.47", WEATHER_SOURCE, "SecretProject", "YouTube") if private in raw
+    ] == []
 
 
-def test_export_shows_how_the_activity_window_was_filled(exported: dict[str, Any]) -> None:
-    assert exported["ticks"][0]["think"]["policies"][0]["details"]["observation_counts"] == {"work": 400, "other": 200}
-
-
-def test_export_shows_when_weather_last_updated(exported: dict[str, Any]) -> None:
-    assert exported["ticks"][0]["sense"]["weather"] == {"available": True, "type": "rain", "last_success_at": 1714790000.0}
-
-
-def test_export_shows_when_a_timed_pause_ends(exported: dict[str, Any]) -> None:
-    assert exported["ticks"][1]["summary"]["pause_until"] == 1714803600.0
-
-
-def test_export_keeps_local_paths_the_location_and_the_weather_source_out_of_the_file(tmp_path: Path) -> None:
-    store = ScheduleHistoryStore()
-    store.update(rejected_manual_apply())
-    path = ScheduleHistoryExporter(store, str(tmp_path), profile_manager(tmp_path)).export()
-
-    content = Path(path).read_text(encoding="utf-8")
-    assert [private for private in (LOCAL_WE_CONFIG, "C:/fixture/wallpaper64.exe", "31.23", "121.47", WEATHER_SOURCE) if private in content] == []
-
-
-def test_history_projects_scene_identity_and_target_playlist(tmp_path: Path) -> None:
-    tick = exported_ticks(
+def test_history_tracks_active_scenes_before_and_after_successful_apply(tmp_path: Path) -> None:
+    _, payload = _exported(
         tmp_path,
         [
             _make_trace(
                 tick_id=1, active_scene_before="day_work", matched_scene="sunset", target_playlist="test_pl", executed=True, action_kind=Action.APPLY
             )
         ],
-    )["ticks"][0]
-
-    assert tick["summary"]["active_scenes"] == ["sunset"]
-    assert tick["summary"]["candidate_scenes"] == ["sunset"]
-    assert tick["think"]["decision"]["active_scenes"] == ["day_work"]
-    assert tick["think"]["decision"]["target_scenes"] == ["sunset"]
-    assert tick["think"]["decision"]["target_playlist"] == "test_pl"
-    assert tick["act"]["scene_probabilities"] == {"sunset": 1}
-
-
-@pytest.mark.parametrize("sun_times", [None, SunTimesData(sunrise=1714800000, sunset=1714843200)])
-def test_history_exposes_sun_times_independently_of_weather(tmp_path: Path, sun_times: SunTimesData | None) -> None:
-    tick = exported_ticks(tmp_path, [_make_trace(sun_times=sun_times)])["ticks"][0]
-
-    assert tick["sense"]["weather"] == {"available": False, "type": None, "last_success_at": None}
-    assert tick["sense"]["sun_times"] == (
-        {"available": False, "sunrise": None, "sunset": None}
-        if sun_times is None
-        else {"available": True, "sunrise": 1714800000, "sunset": 1714843200}
     )
+    tick = payload["ticks"][0]
+
+    assert tick["think"]["decision"]["active_scenes_before"] == ["day_work"]
+    assert tick["think"]["decision"]["active_scenes_after"] == ["sunset"]
+    assert tick["think"]["decision"]["candidate_scenes"] == ["sunset"]
+    assert tick["think"]["decision"]["target_playlist"] == "test_pl"
+    assert tick["act"]["scene_probabilities"] == {"sunset": 1.0}
 
 
 @pytest.mark.parametrize(
     "weather_type, available, mapped",
     [(None, False, False), (WeatherType.CLEAR, True, True), (WeatherType.UNKNOWN, True, False)],
 )
-def test_history_preserves_weather_type_and_missing_state(tmp_path: Path, weather_type: WeatherType | None, available: bool, mapped: bool) -> None:
+def test_history_merges_weather_mapped_flag_into_sense(tmp_path: Path, weather_type: WeatherType | None, available: bool, mapped: bool) -> None:
     weather = WeatherData(type=weather_type)
     evaluation = WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=weather))
-    tick = exported_ticks(tmp_path, [_make_trace(weather=weather, policy_evaluations=[evaluation])])["ticks"][0]
-    weather_type_value = weather_type.value if weather_type is not None else None
+    _, payload = _exported(tmp_path, [_make_trace(weather=weather, policy_evaluations=[evaluation])])
 
-    assert tick["sense"]["weather"] == {"available": available, "type": weather_type_value, "last_success_at": None}
-    assert tick["think"]["policies"][0]["details"] == {"weather_type": weather_type_value, "available": available, "mapped": mapped}
-
-
-@pytest.mark.parametrize("executed, expected_active", [(True, "winter-rain-snow"), (False, "previous-custom")])
-def test_custom_scene_identity_survives_the_export(tmp_path: Path, executed: bool, expected_active: str) -> None:
-    tick = exported_ticks(
-        tmp_path,
-        [
-            _make_trace(
-                mode=DecisionMode.MANUAL,
-                active_scene_before="previous-custom",
-                matched_scene="winter-rain-snow",
-                target_playlist="WORK",
-                selected_scene="winter-rain-snow",
-                executed=executed,
-                action_kind=Action.APPLY,
-            )
-        ],
-    )["ticks"][0]
-
-    assert tick["summary"]["active_scenes"] == [expected_active]
-    assert tick["think"]["decision"] == {
-        "mode": "manual",
-        "factual_playlist": {
-            "status": "unknown",
-            "playlists": [],
-            "layout": None,
-            "display_count": None,
-            "issue": None,
-        },
-        "action": "apply",
-        "executed": executed,
-        "error": None,
-        "active_scenes": ["previous-custom"],
-        "target_scenes": [expected_active],
-        "candidate_scenes": ["winter-rain-snow"],
-        "target_playlist": "WORK",
-        "selected_scene": "winter-rain-snow",
+    assert payload["ticks"][0]["sense"]["weather"] == {
+        "available": available,
+        "mapped": mapped,
+        "type": weather_type.value if weather_type is not None else None,
+        "last_success_at": None,
     }
-
-
-@pytest.mark.parametrize("mode, action", [(DecisionMode.NORMAL, Action.NOOP), (DecisionMode.PAUSE, Action.PAUSE)])
-def test_unapplied_ticks_are_retained_in_history(tmp_path: Path, mode: DecisionMode, action: Action) -> None:
-    tick = exported_ticks(
-        tmp_path,
-        [_make_trace(mode=mode, paused=mode == DecisionMode.PAUSE, active_scene_before="previous", matched_scene="candidate", action_kind=action)],
-    )["ticks"][0]
-
-    assert tick["summary"] == {
-        "tick_id": 1,
-        "ts": 1714800001.0,
-        "selection_reason": "best_effort",
-        "active_scenes": ["previous"],
-        "candidate_scenes": ["candidate"],
-        "action": action.value,
-        "paused": mode == DecisionMode.PAUSE,
-        "pause_until": 1714803600.0 if mode == DecisionMode.PAUSE else 0.0,
-        "executed": False,
-        "has_event": False,
-    }
-    assert tick["think"]["decision"]["mode"] == mode.value
 
 
 def test_history_exports_conflicting_playlists_for_ambiguous_probe(tmp_path: Path) -> None:
@@ -452,9 +397,9 @@ def test_history_exports_conflicting_playlists_for_ambiguous_probe(tmp_path: Pat
         ),
     )
 
-    tick = exported_ticks(tmp_path, [ambiguous])["ticks"][0]
+    _, payload = _exported(tmp_path, [ambiguous])
 
-    assert tick["think"]["decision"]["factual_playlist"] == {
+    assert payload["ticks"][0]["think"]["decision"]["factual_playlist"] == {
         "status": "ambiguous",
         "playlists": ["Focus", "Rain"],
         "layout": 0,

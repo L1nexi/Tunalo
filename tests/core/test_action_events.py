@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import replace
 from pathlib import Path
 
@@ -47,7 +48,13 @@ APPLIED_DETAILS = {
         "excluded_scenes": {"sunny": ["clear"]},
     },
     "timing": {"distance": 0.6789, "reference_distance": 0.125, "interval": 3.4568, "elapsed": 12.3457},
-    "disturbance": {"blocked_by": ["fullscreen", "cpu"], "idle_seconds": 12.3457, "cpu_percent": 91.2346, "fullscreen": True},
+    "disturbance": {
+        "blocked_by": ["fullscreen", "cpu"],
+        "idle_seconds": 12.3457,
+        "cpu_percent": 91.2346,
+        "fullscreen": True,
+        "deferral": {"ticks": 0, "by_blocker": {}, "timeline": [], "truncated": False},
+    },
     "weather": {"available": True, "type": "rain", "last_success_at": 1714790000.0},
     "factual_playlist": {
         "status": "playlist",
@@ -183,3 +190,55 @@ def test_action_event_includes_conflicting_playlists_for_ambiguous_probe(tmp_pat
         "display_count": 2,
         "issue": "multiple_wallpaper_playlists",
     }
+
+
+def test_action_event_records_deferral_timeline_and_resets_after_execution(tmp_path: Path) -> None:
+    writer = ActionEventWriter(JsonlEventLogger(str(tmp_path)))
+
+    def deferred_noop(tick_id: int, blockers: list[Blocker]) -> TickTrace:
+        base = manual_apply(tick_id=tick_id, executed=False)
+        return replace(
+            base,
+            schedule=replace(
+                base.schedule,
+                mode_evaluation=ModeEvaluation(mode=DecisionMode.NORMAL),
+                decision=replace(
+                    base.schedule.decision,
+                    action=Action.NOOP,
+                    disturbance=DisturbanceEvaluation(blocked_by=blockers),
+                ),
+                action=ActionResult(),
+            ),
+        )
+
+    writer.on_tick(deferred_noop(1, [Blocker.FULLSCREEN]))
+    writer.on_tick(deferred_noop(2, [Blocker.FULLSCREEN]))
+    writer.on_tick(deferred_noop(3, [Blocker.IDLE]))
+    writer.on_tick(manual_apply(tick_id=4, executed=True))
+    writer.on_tick(manual_apply(tick_id=5, executed=True))
+
+    first, second = [json.loads(line) for line in next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8").splitlines()]
+    assert first["data"]["disturbance"]["deferral"] == {
+        "ticks": 3,
+        "by_blocker": {"fullscreen": 2, "idle": 1},
+        "timeline": [
+            {"blocked_by": ["fullscreen"], "ticks": 2},
+            {"blocked_by": ["idle"], "ticks": 1},
+        ],
+        "truncated": False,
+    }
+    assert second["data"]["disturbance"]["deferral"] == {"ticks": 0, "by_blocker": {}, "timeline": [], "truncated": False}
+
+
+def test_action_log_formats_readable_positive_probabilities_only(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="Tunalo.Actions")
+    names = {"rain": "雨天", "day_work": "日间工作", "sunny": "晴天"}
+    writer = ActionEventWriter(JsonlEventLogger(str(tmp_path)), scene_name_resolver=names.get)
+
+    writer.on_tick(manual_apply(tick_id=1, executed=True))
+
+    message = next(record.getMessage() for record in caplog.records if record.name == "Tunalo.Actions")
+    assert "selected_scene='雨天'" in message
+    assert "probabilities={'雨天': 0.75, '日间工作': 0.25}" in message
+    assert "晴天" not in message
+    assert "sunny" not in message

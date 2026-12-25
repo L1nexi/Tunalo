@@ -5,6 +5,7 @@ import tkinter as tk
 import unicodedata
 from collections.abc import Callable
 from tkinter import ttk
+from typing import Literal
 
 import pystray
 
@@ -32,6 +33,9 @@ PAUSE_PRESETS = [
 MAX_VISIBLE_SCENES = 3
 MAX_SCENE_NAME_WIDTH = 16
 SCENE_SEPARATOR = " · "
+_WM_QUERYENDSESSION = 0x0011
+_WM_ENDSESSION = 0x0016
+_OS_SHUTDOWN_JOIN_TIMEOUT = 3.5
 
 
 def _char_width(char: str) -> int:
@@ -55,6 +59,23 @@ def format_scene_names(names: list[str]) -> str:
     visible = SCENE_SEPARATOR.join(truncate_scene_name(name) for name in names[:MAX_VISIBLE_SCENES])
     hidden = len(names) - MAX_VISIBLE_SCENES
     return f"{visible} +{hidden}" if hidden > 0 else visible
+
+
+def _show_messagebox(kind: Literal["info", "error"], title: str, body: str) -> None:
+    root: tk.Tk | None = None
+    try:
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        from tkinter import messagebox
+
+        if kind == "error":
+            messagebox.showerror(title, body)
+        else:
+            messagebox.showinfo(title, body)
+    finally:
+        if root is not None:
+            root.destroy()
 
 
 class CustomPauseDialog:
@@ -172,6 +193,7 @@ class TrayIcon:
             menu=self._build_menu(),
         )
         self._patch_menu_refresh()
+        self._install_session_end_handlers()
 
     def notify_weather_unavailable(self, hours: int) -> None:
         """Show the weather-update timeout through a system notification.
@@ -186,13 +208,7 @@ class TrayIcon:
     @staticmethod
     def show_startup_error(error: Exception) -> None:
         try:
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes("-topmost", True)
-            from tkinter import messagebox
-
-            messagebox.showerror(t("startup_error_title"), format_startup_error(error))
-            root.destroy()
+            _show_messagebox("error", t("startup_error_title"), format_startup_error(error))
         except Exception:
             pass  # tkinter unavailable — error already in log
 
@@ -246,13 +262,7 @@ class TrayIcon:
     def _on_show_about(self, icon, item):
         def _show() -> None:
             try:
-                root = tk.Tk()
-                root.withdraw()
-                root.attributes("-topmost", True)
-                from tkinter import messagebox
-
-                messagebox.showinfo(t("about_title"), t("about_body", version=VERSION))
-                root.destroy()
+                _show_messagebox("info", t("about_title"), t("about_body", version=VERSION))
             except Exception:
                 logger.exception("Failed to show about dialog")
 
@@ -262,6 +272,14 @@ class TrayIcon:
         if self.on_show_settings:
             self.on_show_settings()
 
+    def _notify_export_and_open(self, path: str) -> None:
+        try:
+            _show_messagebox("info", t("schedule_history_privacy_title"), t("schedule_history_privacy_body", path=path))
+        except Exception:
+            logger.exception("Failed to show schedule history export notice")
+        finally:
+            self._open_file(path)
+
     def _on_export_schedule_history(self, icon, item):
         if self.on_export_schedule_history is None:
             return
@@ -270,13 +288,13 @@ class TrayIcon:
         except Exception:
             logger.exception("Failed to export recent schedule history")
             return
-        self._open_file(path)
+        threading.Thread(target=self._notify_export_and_open, args=(path,), daemon=True).start()
 
     def _on_apply_current_match_now(self, icon, item):
         self.scheduler.apply_current_match_now()
 
     def _on_exit(self, icon, item):
-        self.scheduler.stop()
+        self.scheduler.stop(reason="user_quit")
         icon.stop()
 
     # ── Status formatting ────────────────────────────────────────
@@ -419,3 +437,22 @@ class TrayIcon:
             self.icon._message_handlers[_w32.WM_NOTIFY] = _notify_with_refresh
         except Exception:
             logger.debug("Menu-refresh patch not applied (pystray internals may have changed)")
+
+    def _install_session_end_handlers(self) -> None:
+        try:
+            handlers = self.icon._message_handlers
+
+            def _on_query_end_session(wparam: int, lparam: int) -> int:
+                return 1
+
+            def _on_end_session(wparam: int, lparam: int) -> int:
+                if wparam:
+                    logger.info("Windows session ending; stopping scheduler.")
+                    self.scheduler.stop(reason="os_shutdown", timeout=_OS_SHUTDOWN_JOIN_TIMEOUT)
+                    self.icon.stop()
+                return 0
+
+            handlers[_WM_QUERYENDSESSION] = _on_query_end_session
+            handlers[_WM_ENDSESSION] = _on_end_session
+        except Exception:
+            logger.debug("Session-end handlers not installed (pystray internals may have changed)")

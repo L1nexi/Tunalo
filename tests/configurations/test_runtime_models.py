@@ -42,7 +42,8 @@ def test_diagnostic_summary_describes_the_parameters_a_tick_depends_on() -> None
         },
         "timing": {"startup_delay": 30.0, "cycle_interval": 1200.0},
         "disturbance": {"idle_threshold": 45.0, "cpu_threshold": 85.0, "cpu_sample_window": 10, "pause_on_fullscreen": True},
-        "activity": {"age_scale": 300.0, "matcher_count": 2},
+        "activity": {"age_scale": 300.0, "matcher_count": 2, "work_matcher_count": 1, "leisure_matcher_count": 1},
+        "season": {"peaks": {"spring": 80, "summer": 172, "autumn": 265, "winter": 355}},
     }
 
 

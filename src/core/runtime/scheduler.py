@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from typing import Literal
 
 from app.version import VERSION
 from core.models.event import EventLogger, EventType
@@ -14,6 +15,7 @@ from core.state.scheduler import SchedulerState
 
 logger = logging.getLogger("Tunalo.Core")
 type TickListener = Callable[[TickTrace], None]
+type StopReason = Literal["user_quit", "os_shutdown", "app_exit"]
 
 
 class Scheduler:
@@ -30,7 +32,7 @@ class Scheduler:
 
         self.on_auto_resume: Callable[[], None] | None = None
         self._tick_listeners: list[TickListener] = []
-        self.add_tick_listener(ActionEventWriter(event_logger).on_tick)
+        self.add_tick_listener(ActionEventWriter(event_logger, scene_name_resolver=self.get_scene_name).on_tick)
 
         self.state = SchedulerState()
 
@@ -65,18 +67,17 @@ class Scheduler:
         self.thread.start()
         logger.info("Scheduler started.")
 
-    def stop(self) -> None:
+    def stop(self, *, reason: StopReason = "user_quit", timeout: float | None = None) -> None:
         if not self.running:
             return
+        self.running = False
         self._profile_manager.reject_updates()
         self.stop_event.set()
         if self.thread:
-            # 不使用 timeout 参数，确保退出前完成当前调度和 tick listener
-            self.thread.join()
-        self.running = False
+            self.thread.join(timeout=timeout)
         self.state.save()
-        self.event_logger.write(EventType.STOP, {})
-        logger.info("Scheduler stopped.")
+        self.event_logger.write(EventType.STOP, {"reason": reason})
+        logger.info("Scheduler stopped (reason=%s).", reason)
 
     def pause(self, seconds: int | None = None) -> None:
         with self._state_lock:
@@ -103,7 +104,10 @@ class Scheduler:
             try:
                 with self._state_lock:
                     if self._profile_manager.process_pending(self.engine):
-                        self.event_logger.write(EventType.PROFILE_UPDATED, {"config": self.engine.config.diagnostic_summary()})
+                        self.event_logger.write(
+                            EventType.PROFILE_UPDATED,
+                            {"tick_id": self.state.tick_id, "config": self.engine.config.diagnostic_summary()},
+                        )
                     if self.stop_event.is_set():
                         break
                     self._maybe_auto_resume()

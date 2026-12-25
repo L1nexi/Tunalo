@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
+from collections.abc import Callable
 
 from core.models.event import EventLogger, EventType
 from core.models.scheduling import Action
 from core.models.trace import TickTrace
+from core.state.deferral import DeferralTracker
 
 logger = logging.getLogger("Tunalo.Actions")
 
@@ -13,11 +16,42 @@ def _rounded(value: float | None) -> float | None:
     return None if value is None else round(value, 4)
 
 
+def _display_scene(scene_id: str, resolver: Callable[[str], str | None] | None) -> str:
+    if resolver is None:
+        return scene_id
+    name = resolver(scene_id)
+    return name if name else scene_id
+
+
+def _format_positive_probabilities(
+    probabilities: dict[str, float],
+    resolver: Callable[[str], str | None] | None,
+) -> dict[str, float]:
+    positive = sorted(((scene_id, prob) for scene_id, prob in probabilities.items() if prob > 0), key=lambda item: (-item[1], item[0]))
+    names = {scene_id: _display_scene(scene_id, resolver) for scene_id, _ in positive}
+    counts = Counter(names.values())
+    formatted: dict[str, float] = {}
+    for scene_id, prob in positive:
+        label = names[scene_id]
+        if counts[label] > 1:
+            label = f"{label}({scene_id})"
+        formatted[label] = round(prob, 4)
+    return formatted
+
+
 class ActionEventWriter:
-    def __init__(self, event_logger: EventLogger) -> None:
+    def __init__(
+        self,
+        event_logger: EventLogger,
+        *,
+        scene_name_resolver: Callable[[str], str | None] | None = None,
+    ) -> None:
         self._events = event_logger
+        self._deferral = DeferralTracker()
+        self._resolve_scene_name = scene_name_resolver
 
     def on_tick(self, trace: TickTrace) -> None:
+        deferral = self._deferral.observe(trace)
         schedule = trace.schedule
         decision = schedule.decision
         if decision.action != Action.APPLY:
@@ -26,8 +60,10 @@ class ActionEventWriter:
         result = schedule.action
         selection = schedule.selection
         mode = schedule.mode_evaluation.mode.value
+        display_selected = _display_scene(result.selected_scene, self._resolve_scene_name) if result.selected_scene is not None else None
+        display_probabilities = _format_positive_probabilities(selection.probabilities, self._resolve_scene_name)
         message = "Scene execution: tick_id=%d, mode=%s, executed=%s, selected_scene=%r, target_playlist=%r, probabilities=%s"
-        details: tuple[object, ...] = (trace.tick_id, mode, result.executed, result.selected_scene, result.target_playlist, selection.probabilities)
+        details: tuple[object, ...] = (trace.tick_id, mode, result.executed, display_selected, result.target_playlist, display_probabilities)
         if not result.executed:
             message += ", error=%r"
             details += (result.error,)
@@ -62,6 +98,12 @@ class ActionEventWriter:
                 "idle_seconds": _rounded(decision.disturbance.idle_seconds),
                 "cpu_percent": _rounded(decision.disturbance.cpu_percent),
                 "fullscreen": decision.disturbance.fullscreen,
+                "deferral": {
+                    "ticks": deferral.ticks,
+                    "by_blocker": {blocker.value: count for blocker, count in deferral.by_blocker.items()},
+                    "timeline": [{"blocked_by": [blocker.value for blocker in span.blocked_by], "ticks": span.ticks} for span in deferral.timeline],
+                    "truncated": deferral.truncated,
+                },
             },
             "weather": {
                 "available": weather is not None and weather.type is not None,

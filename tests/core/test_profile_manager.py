@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import getpass
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
+from core.runtime.engine import Engine
 from core.runtime.profile_manager import (
     ProfileAlreadyExists,
+    ProfileApplyFailed,
     ProfileApplyUnavailable,
     ProfileManager,
     ProfileNotFoundError,
@@ -98,3 +101,50 @@ def test_profile_application_is_unavailable_before_startup(tmp_path: Path):
 
     with pytest.raises(ProfileApplyUnavailable):
         manager.apply_profile(_profile(executable), timeout=1)
+
+
+def test_get_config_tracks_initial_compile_and_atomic_hot_updates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable = _wallpaper_engine_path(tmp_path, ("WORK", 7), ("NEW", 3))
+    initial = _profile(executable, playlist="WORK")
+    ProfileStore(str(tmp_path)).commit(initial)
+    manager = ProfileManager(str(tmp_path))
+    manager.load_initial_profile()
+
+    assert manager.get_config() is None
+
+    compiled = manager.compile_initial_config()
+    cached = manager.get_config()
+    assert cached is not None
+    assert cached == compiled
+    assert cached.scenes["day_work"].item_count == 7
+
+    monkeypatch.setattr("win32gui.GetForegroundWindow", lambda: 0)
+    monkeypatch.setattr("ctypes.windll.shell32.SHQueryUserNotificationState", lambda pointer: 0)
+    monkeypatch.setattr("psutil.cpu_percent", lambda: 0.0)
+    engine = Engine.from_config(compiled)
+    manager.accept_updates()
+
+    bad = initial.model_copy(deep=True)
+    bad.wallpaper_engine_path = str(tmp_path / "missing-wallpaper64.exe")
+    with pytest.raises(ProfileApplyFailed):
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(manager.apply_profile, bad, timeout=2)
+            manager.process_pending(engine)
+            future.result(timeout=2)
+
+    after_failed = manager.get_config()
+    assert after_failed is not None
+    assert after_failed.scenes["day_work"].playlist == "WORK"
+    assert after_failed.scenes["day_work"].item_count == 7
+
+    updated = initial.model_copy(deep=True)
+    updated.scenes["day_work"].playlist = "NEW"
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(manager.apply_profile, updated, timeout=2)
+        assert manager.process_pending(engine) is True
+        future.result(timeout=2)
+
+    after_update = manager.get_config()
+    assert after_update is not None
+    assert after_update.scenes["day_work"].playlist == "NEW"
+    assert after_update.scenes["day_work"].item_count == 3

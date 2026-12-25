@@ -28,8 +28,18 @@ def test_write_persists_to_jsonl(event_logger: JsonlEventLogger, tmp_path: Path)
     assert len(lines) == 1
     record = json.loads(lines[0])
     assert record["type"] == EventType.START
+    assert record["session_id"] == event_logger.session_id
     assert record["data"] == {"playlist": "test"}
     assert "ts" in record
+
+
+def test_explicit_session_id_is_persisted_on_every_record(tmp_path: Path) -> None:
+    logger = JsonlEventLogger(str(tmp_path), session_id="abc123def456")
+    logger.write(EventType.START, {}, ts=0.0)
+    logger.write(EventType.STOP, {"reason": "user_quit"}, ts=1.0)
+
+    records = [json.loads(line) for line in (tmp_path / "events-1970-01.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [record["session_id"] for record in records] == ["abc123def456", "abc123def456"]
 
 
 def test_delayed_records_use_occurrence_time_across_months(tmp_path: Path) -> None:
@@ -41,8 +51,18 @@ def test_delayed_records_use_occurrence_time_across_months(tmp_path: Path) -> No
 
     october_record = json.loads((tmp_path / "events-2026-10.jsonl").read_text(encoding="utf-8"))
     september_record = json.loads((tmp_path / "events-2026-09.jsonl").read_text(encoding="utf-8"))
-    assert october_record == {"ts": "2026-10-01T00:00:00+00:00", "type": "resume", "data": {}}
-    assert september_record == {"ts": "2026-09-30T23:59:59+00:00", "type": "pause", "data": {"duration": 60}}
+    assert october_record == {
+        "ts": "2026-10-01T00:00:00+00:00",
+        "session_id": event_logger.session_id,
+        "type": "resume",
+        "data": {},
+    }
+    assert september_record == {
+        "ts": "2026-09-30T23:59:59+00:00",
+        "session_id": event_logger.session_id,
+        "type": "pause",
+        "data": {"duration": 60},
+    }
 
 
 def test_concurrent_writes_preserve_complete_records(event_logger: JsonlEventLogger, tmp_path: Path) -> None:
@@ -75,4 +95,9 @@ def test_file_error_is_reported_and_later_writes_succeed(event_logger: JsonlEven
 
     filepath.rmdir()
     event_logger.write(EventType.RESUME, {}, ts=1.0)
-    assert json.loads(filepath.read_text(encoding="utf-8")) == {"ts": "1970-01-01T00:00:01+00:00", "type": "resume", "data": {}}
+    assert json.loads(filepath.read_text(encoding="utf-8")) == {
+        "ts": "1970-01-01T00:00:01+00:00",
+        "session_id": event_logger.session_id,
+        "type": "resume",
+        "data": {},
+    }

@@ -1,21 +1,16 @@
 from __future__ import annotations
 
 import argparse
-import logging
 import os
-import random
-import subprocess
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from app.context import get_app_root
+from app.context import get_app_root, get_data_dir
 from app.instance import SingleInstance
 from app.logging import setup_logger
 from app.version import VERSION
-
-# ── CLI ─────────────────────────────────────────────────────────
 
 
 def _parse_args() -> argparse.Namespace:
@@ -56,25 +51,6 @@ def _resolve_config_path(config_arg: str) -> str:
     return os.path.join(get_app_root(), config_arg)
 
 
-# ── Mode runners ────────────────────────────────────────────────
-
-
-def _spawn_window_subprocess(port: int, config_dir: str, *, setup: bool = False) -> subprocess.Popen[bytes]:
-    """Spawn a detached webview subprocess loading the local host URL."""
-    from ui.i18n import current_lang
-
-    cmd = [sys.executable]
-    creationflags = 0
-    if getattr(sys, "frozen", False):
-        creationflags = subprocess.CREATE_NO_WINDOW
-    else:
-        cmd.append(os.path.join(get_app_root(), "main.py"))
-    cmd.extend(("--window", f"--port={port}", f"--locale={current_lang}", f"--config={config_dir}"))
-    if setup:
-        cmd.append("--setup")
-    return subprocess.Popen(cmd, creationflags=creationflags)
-
-
 def _run_window(port: int, locale: str, config_dir: str, *, setup: bool = False) -> None:
     """Webview subprocess entry point."""
     from app.autostart import AutostartRegistration, build_autostart_command
@@ -84,81 +60,6 @@ def _run_window(port: int, locale: str, config_dir: str, *, setup: bool = False)
     autostart = AutostartRegistration(build_autostart_command(Path(sys.executable), Path(config_dir), script=script))
     path = "/setup/" if setup else "/"
     AppWindow(port, locale, autostart=autostart, path=path).create_and_block()
-
-
-def _run_tray_mode(config_dir: str, logger: logging.Logger, api_port: int = 0) -> None:
-    """Create scheduler, start the local API server, and block on the system
-    tray icon.
-
-    Error handling: log + native error dialog so the user sees it even
-    though there's no console window.
-    """
-    from app.context import get_data_dir
-    from app.event_logger import JsonlEventLogger
-    from app.startup import ensure_initial_profile
-    from app.weather_reminder import WeatherReminder
-    from core.runtime.profile_manager import ProfileManager
-    from core.runtime.scheduler import Scheduler
-    from core.state.schedule_history import ScheduleHistoryStore
-    from server.app import build_api_app
-    from server.host import APIServer
-    from ui.schedule_history import ScheduleHistoryExporter
-    from ui.settings_window import SettingsWindowController
-    from ui.tray import TrayIcon
-    from ui.webview import focus_process_window
-
-    data_dir = get_data_dir()
-    profile_manager = ProfileManager(config_dir)
-    scheduler = Scheduler(
-        profile_manager=profile_manager,
-        event_logger=JsonlEventLogger(data_dir),
-    )
-    schedule_history = ScheduleHistoryStore()
-    api_server = APIServer(
-        build_api_app(profile_manager),
-        requested_port=api_port,
-    )
-
-    def launch_setup() -> subprocess.Popen[bytes]:
-        logger.info("No Profile found; opening first-run setup.")
-        return _spawn_window_subprocess(api_server.port, config_dir, setup=True)
-
-    try:
-        try:
-            api_server.start()
-        except OSError as exc:
-            logger.critical("Failed to start local API server: %s", exc, exc_info=True)
-            TrayIcon.show_startup_error(exc)
-            sys.exit(1)
-
-        profile_ready = ensure_initial_profile(profile_manager, launch_setup)
-        if not profile_ready:
-            logger.info("First-run setup closed before completion.")
-            return
-
-        scheduler.initialize()
-        scheduler.add_tick_listener(schedule_history.update)
-
-        tray = TrayIcon(scheduler)
-        reminder = WeatherReminder(tray.notify_weather_unavailable)
-        scheduler.add_tick_listener(reminder.on_tick)
-        settings_window = SettingsWindowController(
-            spawn=lambda: _spawn_window_subprocess(api_server.port, config_dir),
-            focus=focus_process_window,
-        )
-        tray.on_show_settings = settings_window.show
-        tray.on_export_schedule_history = ScheduleHistoryExporter(schedule_history, data_dir, profile_manager).export
-        scheduler.start()
-        tray.run()
-    except Exception as exc:
-        logger.critical("Failed to start application: %s", exc, exc_info=True)
-        TrayIcon.show_startup_error(exc)
-    finally:
-        scheduler.stop()
-        api_server.stop()
-
-
-# ── Entry point ─────────────────────────────────────────────────
 
 
 def main() -> None:
@@ -178,15 +79,11 @@ def main() -> None:
     if not is_primary:
         return
 
-    logger = setup_logger()
-    logger.info("Tunalo v%s starting...", VERSION)
-
-    random_seed = int.from_bytes(os.urandom(8), "big")
-    random.seed(random_seed)
-    logger.info("Random seed: %d", random_seed)
+    setup_logger()
+    from app.session import AppSession
 
     config_dir = _resolve_config_path(args.config)
-    _run_tray_mode(config_dir, logger, args.api_port)
+    AppSession(config_dir, get_data_dir(), api_port=args.api_port, app_version=VERSION).run()
 
 
 if __name__ == "__main__":

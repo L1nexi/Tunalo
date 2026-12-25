@@ -59,6 +59,7 @@ class ProfileManager:
     def __init__(self, config_dir: str):
         self._store = ProfileStore(config_dir)
         self._profile: Profile | None = None
+        self._config: SchedulerConfig | None = None
         self._commands: queue.Queue[_ApplyProfileCommand] = queue.Queue()
         self._accepting_lock = threading.Lock()
         self._accepting_updates = False
@@ -91,7 +92,10 @@ class ProfileManager:
         profile = self.get_profile()
         if profile is None:
             raise ProfileNotFoundError("profile is not loaded")
-        return self._compile(profile)
+        config = self._compile(profile)
+        with self._profile_lock:
+            self._config = config
+        return config
 
     def accept_updates(self) -> None:
         """Allow Profile updates after scheduler initialization.
@@ -124,6 +128,12 @@ class ProfileManager:
             if self._profile is None:
                 return None
             return self._profile.model_copy(deep=True)
+
+    def get_config(self) -> SchedulerConfig | None:
+        with self._profile_lock:
+            if self._config is None:
+                return None
+            return self._config.model_copy(deep=True)
 
     def has_committed_profile(self) -> bool:
         """Check loaded and persisted initial Profile state.
@@ -260,5 +270,6 @@ class ProfileManager:
         engine.install_replacement(replacement)
         with self._profile_lock:
             self._profile = committed
+            self._config = config
         logger.info("Applied Profile update: weather_changed=%s", weather_changed)
         return committed.model_copy(deep=True)

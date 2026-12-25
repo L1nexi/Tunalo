@@ -116,5 +116,18 @@ class SchedulerConfig(BaseModel):
             "matching": self.matching.model_dump(mode="json"),
             "timing": self.timing.model_dump(mode="json"),
             "disturbance": self.disturbance.model_dump(mode="json"),
-            "activity": {"age_scale": self.policies.activity.age_scale, "matcher_count": len(self.policies.activity.matchers)},
+            "activity": {
+                "age_scale": self.policies.activity.age_scale,
+                "matcher_count": len(self.policies.activity.matchers),
+                "work_matcher_count": sum(1 for matcher in self.policies.activity.matchers if matcher.tag == "work"),
+                "leisure_matcher_count": sum(1 for matcher in self.policies.activity.matchers if matcher.tag == "leisure"),
+            },
+            "season": {
+                "peaks": {
+                    "spring": self.policies.season.spring_peak,
+                    "summer": self.policies.season.summer_peak,
+                    "autumn": self.policies.season.autumn_peak,
+                    "winter": self.policies.season.winter_peak,
+                },
+            },
         }

@@ -7,7 +7,7 @@ from core.models.trace import TickTrace
 
 
 class ScheduleHistoryStore:
-    def __init__(self, capacity: int = 1200):
+    def __init__(self, capacity: int = 7200) -> None:
         self._lock = threading.Lock()
         self._ticks: deque[TickTrace] = deque(maxlen=capacity)
 

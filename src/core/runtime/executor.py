@@ -10,6 +10,7 @@ logger = logging.getLogger("Tunalo.Executor")
 
 WE_CONTROL_TIMEOUT_SECONDS = 3.0
 KEEP_ALIVE_INTERVAL = 5
+_WINDOWS_SHUTDOWN_EXIT_CODES = frozenset({0xC000026B, 0x40010004})
 
 
 class WEExecutor:
@@ -68,6 +69,13 @@ class WEExecutor:
                             Check playlist spelling and try renaming playlist to English. Command: {args}"
                     )
                     return CommandResult(ok=False, error="playlist_not_found")
+                if proc.returncode in _WINDOWS_SHUTDOWN_EXIT_CODES:
+                    logger.warning(
+                        "WE command aborted during Windows logoff/shutdown: return code %d, args: %s",
+                        proc.returncode,
+                        args,
+                    )
+                    return CommandResult(ok=False, error="os_shutdown")
                 logger.error(f"Error executing command: return code {proc.returncode}, args: {args}")
                 return CommandResult(ok=False, error=f"exit_code:{proc.returncode}")
 
