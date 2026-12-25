@@ -179,8 +179,14 @@ class TrayIcon:
     - Via ``scheduler.on_auto_resume`` hook when a timed pause expires.
     """
 
-    def __init__(self, scheduler: Scheduler) -> None:
+    def __init__(
+        self,
+        scheduler: Scheduler,
+        *,
+        scene_name_resolver: Callable[[str], str | None] | None = None,
+    ) -> None:
         self.scheduler = scheduler
+        self._resolve_scene_name = scene_name_resolver
         self._last_paused_state = scheduler.paused
         self.on_show_settings: Callable[[], None] | None = None
         self.on_export_schedule_history: Callable[[], str] | None = None
@@ -201,7 +207,7 @@ class TrayIcon:
         Raises:
             Exception: If formatting or native notification delivery fails.
         """
-        if self.scheduler.stop_event.is_set():
+        if self.scheduler.stopping:
             return
         self.icon.notify(t("weather_update_overdue", hours=hours), "Tunalo")
 
@@ -324,7 +330,7 @@ class TrayIcon:
         return t("status_paused_remaining", remaining=" ".join(parts))
 
     def _scene_name(self, scene_id: str) -> str:
-        name = self.scheduler.get_scene_name(scene_id)
+        name = self._resolve_scene_name(scene_id) if self._resolve_scene_name is not None else None
         return name if name is not None else t("scene_removed")
 
     def _scenes_text(self, scenes: Scenes) -> str:

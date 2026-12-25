@@ -103,7 +103,7 @@ export interface ValidationIssue {
 export interface ApiErrorPayload {
   error: string
   issues?: ValidationIssue[]
-  stage?: "compile" | "prepare" | "persist"
+  stage?: "compile" | "persist"
   detail?: string
   reason?: string
   http_status?: number

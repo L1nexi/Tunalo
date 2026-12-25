@@ -6,7 +6,7 @@ import pystray
 import pytest
 
 from app.event_logger import JsonlEventLogger
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 from core.runtime.scheduler import Scheduler
 from ui import i18n
 from ui.tray import TrayIcon
@@ -28,7 +28,7 @@ def test_weather_notification_uses_the_current_language_and_is_silent_while_stop
         notifications.append((text, title))
 
     monkeypatch.setattr(pystray.Icon, "notify", notify)
-    scheduler = Scheduler(ProfileManager(str(tmp_path)), JsonlEventLogger(str(tmp_path)))
+    scheduler = Scheduler(ConfigStore(str(tmp_path)), JsonlEventLogger(str(tmp_path)))
     tray = TrayIcon(scheduler)
     previous_language = i18n.current_lang
     try:

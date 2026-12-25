@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **关机／注销停机记录**：响应 Windows 会话结束消息，避免托盘阻塞关机并补记带退出原因（`user_quit` / `os_shutdown` / `app_exit`）的 `stop` 事件；关机阶段被系统中止的 Wallpaper Engine 命令降级为警告日志。
 - **事件日志与运行日志（破坏性变更）**：每次启动生成统一 `session_id` 写入运行日志、事件日志每条记录顶层和近期调度记录顶层；`profile_updated` 补充 `tick_id` 与工作／休闲规则数；配置摘要补充 `season.peaks`；动作事件的 `disturbance` 新增推迟汇总与阻断游程 `deferral`；运行日志中的场景执行结果仅输出正概率场景与可读场景名。
 - **近期调度记录（破坏性变更）**：内存保留容量扩至 `7200` 轮（约 2 小时）；导出改为紧凑 JSON，顶层以 `config` 统一承载配置摘要与场景目录（并含 `session_id` 与 `exported_at`）；单轮去除 `summary`、`policies` 与 `controller` 嵌套及重复／零概率字段，将两处同名 `active_scenes` 消歧为 `active_scenes_before` 与 `active_scenes_after`；导出成功后先弹窗提示文件包含前台窗口标题与进程名，再打开文件。
+- **配置保存语义（破坏性变更）**：`PUT /api/profile` 改为在编译、校验与落盘完成后立即返回并发布新配置，调度器于下一轮 tick（约 1 秒内）自动收敛；移除 `profile_apply_timeout`、`profile_apply_unavailable` 与 `prepare` 错误阶段，语言变更在保存后立即生效。
 
 ## [0.14.0] - 2026-12-14
 

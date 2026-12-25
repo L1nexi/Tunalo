@@ -7,7 +7,7 @@ import pystray
 import pytest
 
 from app.event_logger import JsonlEventLogger
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 from core.runtime.scheduler import Scheduler
 from ui.tray import TrayIcon
 
@@ -16,7 +16,7 @@ WM_ENDSESSION = 0x0016
 
 
 def _tray(tmp_path: Path, *, session_id: str = "tray00000001") -> tuple[TrayIcon, Scheduler]:
-    scheduler = Scheduler(ProfileManager(str(tmp_path)), JsonlEventLogger(str(tmp_path), session_id=session_id))
+    scheduler = Scheduler(ConfigStore(str(tmp_path)), JsonlEventLogger(str(tmp_path), session_id=session_id))
     return TrayIcon(scheduler), scheduler
 
 

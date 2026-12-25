@@ -12,7 +12,7 @@
 ## 改动入口
 
 - 会话与入口：[session.py](../../src/app/session.py)、[main.py](../../src/app/main.py)、[event_logger.py](../../src/app/event_logger.py)
-- 配置缓存与摘要：[profile_manager.py](../../src/core/runtime/profile_manager.py)、[runtime_models.py](../../src/configurations/runtime_models.py)、[profile.py](../../src/configurations/profile.py)、[scene.py](../../src/core/models/scene.py)
+- 配置缓存与摘要：[config_store.py](../../src/core/runtime/config_store.py)、[runtime_models.py](../../src/configurations/runtime_models.py)、[profile.py](../../src/configurations/profile.py)、[scene.py](../../src/core/models/scene.py)
 - 停机与执行：[scheduler.py](../../src/core/runtime/scheduler.py)、[executor.py](../../src/core/runtime/executor.py)、[tray.py](../../src/ui/tray.py)、[i18n.py](../../src/ui/i18n.py)
 - 推迟与记录：[deferral.py](../../src/core/state/deferral.py)、[action_events.py](../../src/core/state/action_events.py)、[schedule_history.py (state)](../../src/core/state/schedule_history.py)、[schedule_history.py (ui)](../../src/ui/schedule_history.py)
 - 决策记录：[ADR-0004](../../docs/adr/0004-context-salience-and-observation-boundaries.md)、[ADR-0005](../../docs/adr/0005-distribution-driven-execution-and-control-boundaries.md)

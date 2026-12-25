@@ -8,17 +8,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStoreError
-from core.runtime.profile_manager import (
+from core.runtime.config_store import (
+    ConfigStore,
     ProfileAlreadyExists,
     ProfileApplyFailed,
-    ProfileApplyTimeout,
-    ProfileApplyUnavailable,
-    ProfileManager,
+    ProfileNotFoundError,
 )
 from integrations.openmeteo import WeatherRejected, WeatherUnavailable, validate_weather_connection
 
 logger = logging.getLogger("Tunalo.API")
-PROFILE_APPLY_TIMEOUT_SECONDS = 2.0
 
 
 class WeatherValidationRequest(BaseModel):
@@ -63,7 +61,7 @@ def _weather_unavailable_response(exc: WeatherUnavailable) -> dict[str, object]:
     return payload
 
 
-def register_profile_routes(app: bottle.Bottle, profile_manager: ProfileManager) -> None:
+def register_profile_routes(app: bottle.Bottle, config_store: ConfigStore) -> None:
     @app.post("/api/weather-validations")
     def api_validate_weather() -> dict[str, object]:
         bottle.response.content_type = "application/json; charset=utf-8"
@@ -92,7 +90,7 @@ def register_profile_routes(app: bottle.Bottle, profile_manager: ProfileManager)
     @app.route("/api/profile")
     def api_profile():
         bottle.response.content_type = "application/json; charset=utf-8"
-        profile = profile_manager.get_profile()
+        profile = config_store.get_profile()
         if profile is None:
             bottle.response.status = 404
             return {"error": "profile_not_found"}
@@ -115,7 +113,7 @@ def register_profile_routes(app: bottle.Bottle, profile_manager: ProfileManager)
             }
 
         try:
-            if profile_manager.has_committed_profile():
+            if config_store.has_committed_profile():
                 raise ProfileAlreadyExists("profile is already committed")
             location = draft.weather.location
             if bottle.request.query.get("allow_unverified_weather") != "1":
@@ -124,7 +122,7 @@ def register_profile_routes(app: bottle.Bottle, profile_manager: ProfileManager)
                 logger.debug("Weather validation succeeded: operation=create")
             else:
                 logger.info("Weather validation bypassed: operation=create")
-            committed = profile_manager.create_initial_profile(draft)
+            committed = config_store.create_initial_profile(draft)
         except ProfileAlreadyExists:
             bottle.response.status = 409
             return {"error": "profile_already_exists"}
@@ -173,7 +171,7 @@ def register_profile_routes(app: bottle.Bottle, profile_manager: ProfileManager)
                 "issues": _request_validation_issues(exc),
             }
 
-        committed_profile = profile_manager.get_profile()
+        committed_profile = config_store.get_profile()
         if committed_profile is None:
             bottle.response.status = 404
             return {"error": "profile_not_found"}
@@ -200,18 +198,10 @@ def register_profile_routes(app: bottle.Bottle, profile_manager: ProfileManager)
             logger.info("Weather validation bypassed: operation=replace")
 
         try:
-            committed = profile_manager.apply_profile(
-                draft,
-                timeout=PROFILE_APPLY_TIMEOUT_SECONDS,
-            )
-        except ProfileApplyTimeout:
-            logger.warning("Profile apply timed out")
-            bottle.response.status = 503
-            return {"error": "profile_apply_timeout"}
-        except ProfileApplyUnavailable:
-            logger.warning("Profile apply unavailable")
-            bottle.response.status = 503
-            return {"error": "profile_apply_unavailable"}
+            committed = config_store.replace_profile(draft)
+        except ProfileNotFoundError:
+            bottle.response.status = 404
+            return {"error": "profile_not_found"}
         except ProfileApplyFailed as exc:
             logger.exception("Profile apply failed during %s", exc.stage)
             bottle.response.status = 500

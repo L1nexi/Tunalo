@@ -8,9 +8,8 @@ from typing import Literal
 from app.version import VERSION
 from core.models.event import EventLogger, EventType
 from core.models.trace import TickTrace
+from core.runtime.config_store import ConfigReader, ProfileNotFoundError
 from core.runtime.engine import Engine
-from core.runtime.profile_manager import ProfileManager
-from core.state.action_events import ActionEventWriter
 from core.state.scheduler import SchedulerState
 
 logger = logging.getLogger("Tunalo.Core")
@@ -19,20 +18,20 @@ type StopReason = Literal["user_quit", "os_shutdown", "app_exit"]
 
 
 class Scheduler:
-    def __init__(self, profile_manager: ProfileManager, event_logger: EventLogger, app_version: str = VERSION) -> None:
+    def __init__(self, config_reader: ConfigReader, event_logger: EventLogger, app_version: str = VERSION) -> None:
         self.event_logger = event_logger
         self.initialized = False
         self.running = False
         self.thread: threading.Thread | None = None
         self.stop_event = threading.Event()
         self._state_lock = threading.RLock()
-        self._profile_manager = profile_manager
+        self._config_reader = config_reader
+        self._applied_revision = 0
         self._app_version = app_version
         self.engine: Engine
 
         self.on_auto_resume: Callable[[], None] | None = None
         self._tick_listeners: list[TickListener] = []
-        self.add_tick_listener(ActionEventWriter(event_logger, scene_name_resolver=self.get_scene_name).on_tick)
 
         self.state = SchedulerState()
 
@@ -41,12 +40,24 @@ class Scheduler:
         return self.state.paused
 
     @property
+    def stopping(self) -> bool:
+        return self.stop_event.is_set()
+
+    @property
     def last_tick_trace(self) -> TickTrace | None:
         return self.state.last_tick_trace
 
     def initialize(self) -> None:
-        config = self._profile_manager.compile_initial_config()
-        self.engine = Engine.from_config(config)
+        """Build the initial engine from the published config snapshot.
+
+        Raises:
+            ProfileNotFoundError: If no config snapshot has been published.
+        """
+        snapshot = self._config_reader.get_config_snapshot()
+        if snapshot is None:
+            raise ProfileNotFoundError("profile is not loaded")
+        self.engine = Engine.from_config(snapshot.config)
+        self._applied_revision = snapshot.revision
         self.state.restore_persisted_state()
 
         logger.info("Scheduler initialized successfully.")
@@ -59,7 +70,6 @@ class Scheduler:
 
         assert self.initialized, "Scheduler must be initialized before start."
 
-        self._profile_manager.accept_updates()
         self.running = True
         self.stop_event.clear()
         self.event_logger.write(EventType.START, {"version": self._app_version, "config": self.engine.config.diagnostic_summary()})
@@ -71,7 +81,6 @@ class Scheduler:
         if not self.running:
             return
         self.running = False
-        self._profile_manager.reject_updates()
         self.stop_event.set()
         if self.thread:
             self.thread.join(timeout=timeout)
@@ -94,20 +103,14 @@ class Scheduler:
         self._tick_listeners.append(listener)
 
     def get_pause_remaining(self) -> float | None:
-        return self.state.get_pause_remaining()
-
-    def get_scene_name(self, scene_id: str) -> str | None:
-        return self.engine.get_scene_name(scene_id)
+        with self._state_lock:
+            return self.state.get_pause_remaining()
 
     def _run_loop(self) -> None:
         while not self.stop_event.is_set():
             try:
                 with self._state_lock:
-                    if self._profile_manager.process_pending(self.engine):
-                        self.event_logger.write(
-                            EventType.PROFILE_UPDATED,
-                            {"tick_id": self.state.tick_id, "config": self.engine.config.diagnostic_summary()},
-                        )
+                    self._sync_config()
                     if self.stop_event.is_set():
                         break
                     self._maybe_auto_resume()
@@ -123,6 +126,27 @@ class Scheduler:
                 logger.exception("Error in main loop")
 
             self.stop_event.wait(1)
+
+    def _sync_config(self) -> None:
+        if self._config_reader.revision == self._applied_revision:
+            return
+        snapshot = self._config_reader.get_config_snapshot()
+        if snapshot is None or snapshot.revision == self._applied_revision:
+            return
+        try:
+            replacement = self.engine.prepare_replacement(snapshot.config)
+            self.engine.install_replacement(replacement)
+        except Exception:
+            logger.exception(
+                "Failed to migrate engine state for config revision %d; rebuilding fresh engine.",
+                snapshot.revision,
+            )
+            self.engine = Engine.from_config(snapshot.config)
+        self._applied_revision = snapshot.revision
+        self.event_logger.write(
+            EventType.PROFILE_UPDATED,
+            {"tick_id": self.state.tick_id, "config": self.engine.config.diagnostic_summary()},
+        )
 
     def _maybe_auto_resume(self) -> None:
         if not self.state.maybe_auto_resume():

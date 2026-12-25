@@ -11,6 +11,8 @@ date: 2026-09-23
 
 2026-11-10 修订第 4 条的天气来源：由 OpenWeatherMap 改为 Open-Meteo，删除凭据配置，连接测试使用用户所选坐标。外部请求、解析及异常仍集中在 `integrations/`，采集与连接测试共用适配器。数据口径与标尺见 [ADR-0004](0004-context-salience-and-observation-boundaries.md#天气共享晴朗阴天与降水关系)。
 
+2026-12-26 修订第 2、3 条：第 2 条中「`PUT /api/profile` 等待调度器应用结果」与第 3 条中「调度线程通过应用队列处理更新」被 [ADR-0007](0007-config-read-write-separation-and-scheduler-consumption.md) 取代，现改为 `ConfigStore` 同步编译落盘并发布版本化快照、`Scheduler` 作为 `ConfigReader` 只读消费者在 tick 间收敛。
+
 ## 背景
 
 首次配置和运行时设置需要共享配置编辑能力。原有 HTTP 服务位于 `ui/`，接口沿用首次引导的 `setup` 命名；设置窗口的进程状态和聚焦策略散落在应用入口。需要划清 HTTP、桌面表现与配置应用的职责。

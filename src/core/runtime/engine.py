@@ -15,7 +15,6 @@ from core.runtime.executor import WEExecutor
 from core.runtime.selector import Selector
 from core.runtime.we_config import WEConfigProber
 from core.sensors import SENSOR_REGISTRY
-from ui.i18n import set_language
 
 logger = logging.getLogger("Tunalo.Runtime")
 
@@ -45,12 +44,6 @@ class Engine:
         logger.info("Built runtime with %d scenes.", len(config.scenes))
         return engine
 
-    @staticmethod
-    def validate_config(config: SchedulerConfig) -> None:
-        """Build runtime components once to prove the config can run."""
-
-        Engine._build_components(config)
-
     def prepare_replacement(self, config: SchedulerConfig) -> EngineReplacement:
         """Build a replacement and import state without changing this engine.
 
@@ -76,7 +69,6 @@ class Engine:
         self.actuator = replacement.actuator
         self.controller = replacement.controller
         self.we_config_prober = replacement.we_config_prober
-        set_language(replacement.config.language)
         self.config = replacement.config
 
     def schedule(
@@ -107,10 +99,6 @@ class Engine:
         if paused:
             return
         self.executor.keep_alive()
-
-    def get_scene_name(self, scene_id: str) -> str | None:
-        scene = self.config.scenes.get(scene_id)
-        return scene.name if scene is not None else None
 
     @staticmethod
     def _build_components(config: SchedulerConfig) -> EngineReplacement:

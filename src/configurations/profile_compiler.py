@@ -25,7 +25,6 @@ class ProfileCompiler:
         disturbance = profile.disturbance
         return SchedulerConfig(
             wallpaper_engine_path=profile.wallpaper_engine_path,
-            language=profile.language,
             scenes={
                 scene_id: SceneConfig(
                     name=scene.name, playlist=scene.playlist, associations=scene.associations, item_count=item_counts.get(scene.playlist, 0)

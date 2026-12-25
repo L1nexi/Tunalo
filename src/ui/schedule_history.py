@@ -21,7 +21,7 @@ from core.models.scheduling import (
 from core.models.selection import ActivityEvaluation, TimeEvaluation, WeatherEvaluation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigReader
 from core.state.schedule_history import ScheduleHistoryStore
 
 _EXPORT_DIRECTORY = "schedule-history"
@@ -320,13 +320,13 @@ class ScheduleHistoryExporter:
         self,
         store: ScheduleHistoryStore,
         data_dir: str,
-        profile_manager: ProfileManager,
+        config_reader: ConfigReader,
         *,
         session_id: str | None = None,
     ) -> None:
         self._store = store
         self._data_dir = data_dir
-        self._profile_manager = profile_manager
+        self._config_reader = config_reader
         self._session_id = session_id
 
     def export(self, *, now: datetime | None = None, version: str = VERSION) -> str:
@@ -335,7 +335,7 @@ class ScheduleHistoryExporter:
         Raises:
             OSError: If the export directory or file cannot be written.
         """
-        config = self._profile_manager.get_config()
+        config = self._config_reader.get_config()
         exported_at = (now or datetime.now(UTC)).astimezone(UTC)
         document = ScheduleHistoryDocumentDto(
             version=version,

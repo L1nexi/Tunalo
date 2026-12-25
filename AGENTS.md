@@ -34,7 +34,7 @@ Execute:  Actuator.act()               # 根据 Decision 执行 Controller 决�
 Commit:   SchedulerState.commit()      # 提交当前 tick。
 ```
 
-`Engine.schedule()` 提供完整的调度流程：sense、select、decide、execute，并返回 `ScheduleResult`。`ProfileManager` 负责 Profile 加载、编译、持久化和应用队列；`src/app/main.py` 创建 `ProfileManager`，将同一实例交给 Bottle API、首次启动流程和 `Scheduler`。`Scheduler` 依赖注入的 `ProfileManager`，同时持有活动 `engine`，并编排生命周期、tick、暂停恢复、keep_alive、状态提交和 tick listener 通知。Profile 更新由 `ProfileManager` 入队，并且只由调度线程在两个 tick 之间应用到 Engine。`Actuator` 是纯执行器：接收 `Decision` 做 target selection + CLI 调用。
+`Engine.schedule()` 提供完整的调度流程：sense、select、decide、execute，并返回 `ScheduleResult`。`ConfigStore` 独占 Profile 加载、编译、持久化与版本化只读快照发布；`AppSession` 创建 `ConfigStore`，将其交给 Bottle API、首次启动流程，并以 `ConfigReader` / `scene_name_resolver` 的形式交给 `Scheduler`、历史导出、动作日志与托盘，同时统一装配 `on_profile_published` 语言同步和各类 tick listener。`Scheduler` 只读消费 `ConfigReader` 的快照版本号，并在两个 tick 之间按需将新配置同步到活动 `engine`，编排生命周期、tick、暂停恢复、keep_alive、状态提交和 tick listener 通知。`Actuator` 是纯执行器：接收 `Decision` 做 target selection + CLI 调用。
 
 ## 关键模块
 
@@ -69,7 +69,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 
 最核心的运行时模块，绝大部分业务逻辑都在这里实现。任何对于调度器业务逻辑的讨论、设计、开发和测试都必须在理解 `runtime/` 的基础上进行。具体而言，必须先阅读任务涉及的真实调用链、数据契约和数据流向。
 
-- `profile_manager.py`：提供 `ProfileManager`，统一管理 Profile 初次读取、编译、持久化、应用队列。
+- `config_store.py`：提供 `ConfigStore`、`ConfigSnapshot` 与只读协议 `ConfigReader`，统一管理 Profile 校验、编译、持久化与版本化快照发布。
 - `selector.py`：提供 `Selector`，负责推动 Policy 计算显著度并计算场景概率分布。
 - `controller.py`：提供 `Controller`，根据执行模式、场景概率、防打扰约束确定本 tick 的 Decision。
 - `timing.py`：由 Controller 持有，根据前后两次场景分布的差异度、轮换冷却间隔进行择时评估。
@@ -77,7 +77,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 - `actuator.py`：将高层决策 Decision 转换为实际 WE CLI 调用
 - `executor.py`： WE CLI 封装，内置 keep_alive 保活
 - `engine.py`：持有上述子模块，编排为完整的单次调度流水线。提供原子化配置变更接口，提供 WE 保活的便利方法。
-- `scheduler.py`：持有 `Engine` 、 `ProfileManager` 和 `SchedulerState`。其中，`Engine` 管理具体调度逻辑，并提供初始化和配置变更接口；`ProfileManager` 用于管理 Profile；`SchedulerState` 用于管理调度器状态。`Scheduler` 协调三大组件，定义生命周期方法、运行时锁、主循环、暂停恢复，以及调度提交后的 tick listener 通知。
+- `scheduler.py`：持有 `Engine`、只读 `ConfigReader` 和 `SchedulerState`。其中，`Engine` 管理具体调度逻辑，并提供初始化和热替换接口；`ConfigReader` 提供版本化运行时配置与场景名查询；`SchedulerState` 用于管理调度器状态。`Scheduler` 协调三者，定义生命周期方法、运行时锁、主循环（tick 间按 `revision` 同步配置）、暂停恢复，以及调度提交后的 tick listener 通知。
 
 1. `state/`
 

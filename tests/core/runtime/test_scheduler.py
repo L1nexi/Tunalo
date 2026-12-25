@@ -23,9 +23,10 @@ from core.models.scheduling import FactualPlaylistStatus
 from core.models.selection import SemanticItem
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
+from core.runtime.config_store import ConfigStore
 from core.runtime.engine import Engine
-from core.runtime.profile_manager import ProfileManager
 from core.runtime.scheduler import Scheduler
+from core.state.action_events import ActionEventWriter
 from core.state.schedule_history import ScheduleHistoryStore
 
 
@@ -48,7 +49,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
         }
     )
     ProfileStore(str(tmp_path)).commit(profile)
-    manager = ProfileManager(str(tmp_path))
+    manager = ConfigStore(str(tmp_path))
     manager.load_initial_profile()
 
     commands: Queue[tuple[list[str], threading.Event]] = Queue()
@@ -99,6 +100,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
         observed.append((trace, current.scenes["work"].playlist, threading.get_ident()))
 
     scheduler = Scheduler(manager, event_logger, app_version="1.2.3")
+    scheduler.add_tick_listener(ActionEventWriter(event_logger, scene_name_resolver=manager.get_scene_name).on_tick)
     scheduler.add_tick_listener(history.update)
     scheduler.add_tick_listener(observe)
     scheduler.initialize()
@@ -118,7 +120,10 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
 
             replacement = profile.model_copy(deep=True)
             replacement.scenes["work"].playlist = "NEW"
-            updating = executor.submit(manager.apply_profile, replacement, timeout=5)
+            assert manager.replace_profile(replacement) == replacement
+            current_after_replace = manager.get_profile()
+            assert current_after_replace is not None
+            assert current_after_replace.scenes["work"].playlist == "NEW"
             release_first.set()
 
             deadline = time.monotonic() + 5
@@ -135,9 +140,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
 
             second_command, release_second = commands.get(timeout=5)
             assert second_command[-1] == "NEW"
-            assert updating.result(timeout=5) == replacement
             assert [trace.tick_id for trace in history.read_window()] == [1]
-            assert observed[0][1] == "WORK"
             assert first_schedule.action.target_playlist == "WORK"
 
             stop_started = threading.Event()
@@ -275,7 +278,7 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
 
 def test_stop_with_timeout_records_reason_once_even_when_worker_is_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     event_logger = JsonlEventLogger(str(tmp_path), session_id="shutdown01")
-    scheduler = Scheduler(ProfileManager(str(tmp_path)), event_logger, app_version="1.2.3")
+    scheduler = Scheduler(ConfigStore(str(tmp_path)), event_logger, app_version="1.2.3")
     monkeypatch.setattr("core.state.persisted.open", lambda *_args, **_kwargs: open(tmp_path / "state.json", "w", encoding="utf-8"), raising=False)
 
     release = threading.Event()
@@ -298,3 +301,81 @@ def test_stop_with_timeout_records_reason_once_even_when_worker_is_blocked(tmp_p
     assert [(record["session_id"], record["type"], record["data"]) for record in records] == [
         ("shutdown01", "stop", {"reason": "os_shutdown"}),
     ]
+
+
+def test_scheduler_rebuilds_fresh_engine_when_replacement_migration_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    executable = tmp_path / "wallpaper64.exe"
+    executable.touch()
+    (tmp_path / "config.json").write_text(
+        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["one"]}, {"name": "NEW", "items": ["two"]}]}}}),
+        encoding="utf-8",
+    )
+    initial = Profile.model_validate(
+        {
+            "wallpaper_engine_path": str(executable),
+            "weather": {"location": {"latitude": 31, "longitude": 121}},
+            "scenes": {"work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"}},
+        }
+    )
+    ProfileStore(str(tmp_path)).commit(initial)
+    manager = ConfigStore(str(tmp_path))
+    manager.load_initial_profile()
+
+    executed_commands: list[list[str]] = []
+
+    class Process:
+        def __init__(self, args: list[str], **kwargs: object) -> None:
+            self.returncode = 0
+            executed_commands.append(args)
+
+        def wait(self, timeout: float) -> int:
+            return 0
+
+    def open_state(path: str, mode: str = "r", *, encoding: str | None = None) -> TextIO:
+        return open(tmp_path / "state.json", mode, encoding=encoding)
+
+    monkeypatch.setattr("core.runtime.executor.subprocess.Popen", Process)
+    monkeypatch.setattr("core.runtime.executor.WEExecutor.keep_alive", lambda self: None)
+    monkeypatch.setattr("win32gui.GetForegroundWindow", lambda: 0)
+    monkeypatch.setattr("ctypes.windll.shell32.SHQueryUserNotificationState", lambda pointer: 0)
+    monkeypatch.setattr("psutil.cpu_percent", lambda: 0.0)
+    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
+    monkeypatch.setattr(
+        "core.sensors.weather.fetch_weather",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
+    )
+
+    event_logger = JsonlEventLogger(str(tmp_path), session_id="rebuild00001")
+    scheduler = Scheduler(manager, event_logger, app_version="1.2.3")
+    scheduler.initialize()
+    original_engine = scheduler.engine
+
+    def broken_prepare(config: SchedulerConfig) -> object:
+        raise RuntimeError("migration failed")
+
+    monkeypatch.setattr(original_engine, "prepare_replacement", broken_prepare)
+
+    updated = initial.model_copy(deep=True)
+    updated.scenes["work"].playlist = "NEW"
+    manager.replace_profile(updated)
+
+    caplog.set_level(logging.ERROR, logger="Tunalo.Core")
+    try:
+        scheduler.start()
+        deadline = time.monotonic() + 5
+        while scheduler.last_tick_trace is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+    finally:
+        scheduler.stop()
+
+    assert scheduler.engine is not original_engine
+    assert scheduler._applied_revision == 2
+    assert scheduler.last_tick_trace is not None
+    assert scheduler.last_tick_trace.schedule.action.target_playlist == "NEW"
+    assert any(cmd[-1] == "NEW" for cmd in executed_commands)
+    assert any("Failed to migrate engine state" in record.getMessage() for record in caplog.records)
+    records = [json.loads(line) for line in next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8").splitlines()]
+    assert [record["type"] for record in records] == ["start", "profile_updated", "stop"]
+    assert records[1]["data"]["config"]["scenes"]["work"]["playlist"] == "NEW"

@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 
+import pytest
+from pydantic import ValidationError
+
 from configurations.profile import Profile
 from configurations.profile_compiler import ProfileCompiler
-from configurations.runtime_models import SchedulerConfig
+from configurations.runtime_models import ActivityMatcherConfig, SchedulerConfig
 
 
 def compiled_profile() -> SchedulerConfig:
@@ -51,3 +54,14 @@ def test_diagnostic_summary_keeps_local_paths_location_and_activity_rules_out_of
     summary = json.dumps(compiled_profile().diagnostic_summary())
 
     assert [private for private in ("Private/wallpaper64.exe", "31.2304", "121.4737", "SecretProject") if private in summary] == []
+
+
+def test_activity_matcher_config_validates_regex_patterns() -> None:
+    valid_regex = ActivityMatcherConfig(source="title", match="regex", pattern=r"foo\s+bar", tag="work")
+    contains_bracket = ActivityMatcherConfig(source="title", match="contains", pattern="[unclosed", tag="leisure")
+
+    assert valid_regex.pattern == r"foo\s+bar"
+    assert contains_bracket.pattern == "[unclosed"
+
+    with pytest.raises(ValidationError):
+        ActivityMatcherConfig(source="title", match="regex", pattern="[unclosed", tag="work")

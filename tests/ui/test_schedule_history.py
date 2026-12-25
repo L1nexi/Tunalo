@@ -39,7 +39,7 @@ from core.models.selection import (
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.policies.weather import WeatherPolicy
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 from core.state.schedule_history import ScheduleHistoryStore
 from ui.schedule_history import ScheduleHistoryExporter
 
@@ -218,7 +218,7 @@ def _make_trace(
     )
 
 
-def _profile_manager(tmp_path: Path) -> ProfileManager:
+def _config_store(tmp_path: Path) -> ConfigStore:
     executable = tmp_path / "wallpaper64.exe"
     executable.write_text("fake", encoding="utf-8")
     (tmp_path / "config.json").write_text(
@@ -226,9 +226,8 @@ def _profile_manager(tmp_path: Path) -> ProfileManager:
         encoding="utf-8",
     )
     ProfileStore(str(tmp_path)).commit(_profile_with_executable(executable))
-    manager = ProfileManager(str(tmp_path))
+    manager = ConfigStore(str(tmp_path))
     manager.load_initial_profile()
-    manager.compile_initial_config()
     return manager
 
 
@@ -236,7 +235,7 @@ def _exported(tmp_path: Path, traces: list[TickTrace], *, session_id: str | None
     store = ScheduleHistoryStore()
     for trace in traces:
         store.update(trace)
-    path = ScheduleHistoryExporter(store, str(tmp_path), _profile_manager(tmp_path), session_id=session_id).export(
+    path = ScheduleHistoryExporter(store, str(tmp_path), _config_store(tmp_path), session_id=session_id).export(
         now=EXPORT_TIME,
         version="1.2.3",
     )
@@ -260,7 +259,7 @@ def test_store_retains_7200_ticks_by_default() -> None:
 
 
 def test_export_writes_an_empty_compact_window_without_a_compiled_config(tmp_path: Path) -> None:
-    path = ScheduleHistoryExporter(ScheduleHistoryStore(), str(tmp_path), ProfileManager(str(tmp_path)), session_id="empty0000001").export(
+    path = ScheduleHistoryExporter(ScheduleHistoryStore(), str(tmp_path), ConfigStore(str(tmp_path)), session_id="empty0000001").export(
         now=EXPORT_TIME,
         version="1.2.3",
     )

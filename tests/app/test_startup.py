@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.startup import ensure_initial_profile
 from configurations.profile import Profile
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 
 
 def _profile(tmp_path: Path) -> Profile:
@@ -38,7 +38,7 @@ def _profile(tmp_path: Path) -> Profile:
 
 
 def test_startup_accepts_profile_when_setup_exits_after_creation(tmp_path: Path):
-    manager = ProfileManager(str(tmp_path / "profile"))
+    manager = ConfigStore(str(tmp_path / "profile"))
     draft = _profile(tmp_path)
 
     class SetupProcess:
@@ -51,11 +51,13 @@ def test_startup_accepts_profile_when_setup_exits_after_creation(tmp_path: Path)
 
     assert ready is True
     assert manager.get_profile() == draft
-    assert manager.compile_initial_config().scenes["day_work"].playlist == "WORK"
+    config = manager.get_config()
+    assert config is not None
+    assert config.scenes["day_work"].playlist == "WORK"
 
 
 def test_startup_returns_none_when_setup_closes_before_creating_profile(tmp_path: Path):
-    manager = ProfileManager(str(tmp_path / "profile"))
+    manager = ConfigStore(str(tmp_path / "profile"))
 
     class SetupProcess:
         @staticmethod

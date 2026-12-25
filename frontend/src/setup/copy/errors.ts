@@ -3,8 +3,6 @@ const zh = {
   pendingActivity: "请先处理尚未添加的活动规则文字。",
   fieldValidation: "配置存在无效字段，请按下方提示修正。",
   profileAlreadyExists: "配置已存在。请关闭窗口后从托盘重新打开设置。",
-  applyTimeout: "调度器暂时没有完成应用，请重试。",
-  applyUnavailable: "配置修改不可用，请稍后重试。",
   weatherValidationUnavailable: "天气服务可用性测试未通过。",
   locationValidationUnavailable: "自动定位服务不可用。",
   networkReasons: {
@@ -36,7 +34,6 @@ const zh = {
   },
   stages: {
     compile: "配置编译",
-    prepare: "运行时准备",
     persist: "Profile 写入",
   },
 };
@@ -46,8 +43,6 @@ const en = {
   pendingActivity: "Finish or clear the text waiting in an activity field.",
   fieldValidation: "The server found fields that need changes. Follow the messages below.",
   profileAlreadyExists: "A Profile already exists. Close this window and reopen Settings from the tray.",
-  applyTimeout: "The scheduler did not finish applying the change. Your draft is still here; try again.",
-  applyUnavailable: "The scheduler is not accepting configuration changes right now. Try again shortly.",
   weatherValidationUnavailable: "The weather check could not finish. Your draft is still here.",
   locationValidationUnavailable: "Automatic location detection failed.",
   networkReasons: {
@@ -81,7 +76,6 @@ const en = {
   },
   stages: {
     compile: "configuration compilation",
-    prepare: "runtime preparation",
     persist: "Profile write",
   },
 };

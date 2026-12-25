@@ -4,7 +4,6 @@ import getpass
 import io
 import json
 import socket
-import threading
 import urllib.request
 from pathlib import Path
 
@@ -13,8 +12,7 @@ import requests
 
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
-from core.runtime.engine import Engine
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 from server.app import build_api_app
 from server.host import APIServer
 
@@ -55,30 +53,16 @@ def _wallpaper_engine_path(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def profile_manager(tmp_path):
-    manager = ProfileManager(str(tmp_path))
+def config_store(tmp_path):
+    manager = ConfigStore(str(tmp_path))
     ProfileStore(str(tmp_path)).commit(Profile.model_validate(_profile_payload(_wallpaper_engine_path(tmp_path))))
     manager.load_initial_profile()
-    engine = Engine.from_config(manager.compile_initial_config())
-    manager.accept_updates()
-    stopped = threading.Event()
-
-    def process_profile_updates() -> None:
-        while not stopped.is_set():
-            manager.process_pending(engine)
-            stopped.wait(0.001)
-
-    worker = threading.Thread(target=process_profile_updates, daemon=True)
-    worker.start()
-    yield manager
-    stopped.set()
-    worker.join(timeout=1)
-    manager.reject_updates()
+    return manager
 
 
 @pytest.fixture
-def app(profile_manager):
-    return build_api_app(profile_manager)
+def app(config_store):
+    return build_api_app(config_store)
 
 
 def _make_wsgi_environ(method, path, query="", body=None, content_type="application/json"):
@@ -150,7 +134,7 @@ def _profile_payload(wallpaper_engine_path: str, *, playlist: str = "WORK") -> d
     }
 
 
-def _profile_payload_for(manager: ProfileManager, *, playlist: str = "WORK") -> dict:
+def _profile_payload_for(manager: ConfigStore, *, playlist: str = "WORK") -> dict:
     profile = manager.get_profile()
     assert profile is not None
     return _profile_payload(profile.wallpaper_engine_path, playlist=playlist)
@@ -162,8 +146,8 @@ def _find_free_port() -> int:
         return sock.getsockname()[1]
 
 
-def test_api_profile_returns_current_committed_profile(profile_manager):
-    app = build_api_app(profile_manager)
+def test_api_profile_returns_current_committed_profile(config_store):
+    app = build_api_app(config_store)
 
     status, body = wsgi_get(app, "/api/profile")
 
@@ -195,7 +179,7 @@ def test_profile_api_preserves_preferences_and_activity_after_save_and_reload(
 
     assert status.startswith("200")
     assert saved["status"] == "applied"
-    reloaded = ProfileManager(str(tmp_path))
+    reloaded = ConfigStore(str(tmp_path))
     reloaded.load_initial_profile()
     read_status, body = wsgi_get(build_api_app(reloaded), "/api/profile")
     assert read_status.startswith("200")
@@ -219,7 +203,7 @@ def test_profile_api_rejects_repeated_preference_without_changing_saved_profile(
 
 def test_api_setup_scans_wallpaper_engine_playlists(tmp_path: Path):
     executable = _wallpaper_engine_path(tmp_path)
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(
         app,
@@ -238,7 +222,7 @@ def test_api_setup_scans_wallpaper_engine_playlists(tmp_path: Path):
 
 
 def test_api_setup_reports_missing_wallpaper_engine_executable(tmp_path: Path):
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(
         app,
@@ -253,7 +237,7 @@ def test_api_setup_reports_missing_wallpaper_engine_executable(tmp_path: Path):
 def test_api_setup_reports_unreadable_wallpaper_engine_config(tmp_path: Path):
     executable = tmp_path / "wallpaper64.exe"
     executable.write_text("fake", encoding="utf-8")
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(
         app,
@@ -337,7 +321,7 @@ def test_api_weather_connection_test_returns_weather_without_creating_profile(
         return Response()
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", request_weather)
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(app, "/api/weather-validations", {"latitude": 0, "longitude": 0})
     profile_status, profile_body = wsgi_get(app, "/api/profile")
@@ -350,7 +334,7 @@ def test_api_weather_connection_test_returns_weather_without_creating_profile(
 
 @pytest.mark.parametrize("payload", [{}, {"latitude": 91, "longitude": 0}, {"latitude": 0, "longitude": -181}, {"api_key": "legacy-key"}])
 def test_api_weather_connection_test_requires_valid_coordinates(tmp_path, payload):
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(app, "/api/weather-validations", payload)
 
@@ -371,7 +355,7 @@ def test_api_weather_connection_test_rejects_unusable_observations(tmp_path, mon
             return payload
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(app, "/api/weather-validations", {"latitude": 0, "longitude": 0})
 
@@ -384,7 +368,7 @@ def test_api_weather_connection_test_reports_quota_at_weather_root(tmp_path: Pat
         status_code = 429
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(app, "/api/weather-validations", {"latitude": 31.0, "longitude": 121.0})
 
@@ -398,7 +382,7 @@ def test_api_weather_connection_test_reports_safe_timeout_reason(tmp_path: Path,
         raise requests.Timeout("request URL contained appid=private-key")
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", timeout)
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(app, "/api/weather-validations", {"latitude": 31.0, "longitude": 121.0})
 
@@ -418,7 +402,7 @@ def test_api_create_profile_leaves_profile_absent_when_weather_quota_is_exceeded
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
     executable = _wallpaper_engine_path(tmp_path)
     config_dir = tmp_path / "profile"
-    manager = ProfileManager(str(config_dir))
+    manager = ConfigStore(str(config_dir))
     app = build_api_app(manager)
 
     status, body = wsgi_post(app, "/api/profile", _profile_payload(executable))
@@ -446,7 +430,7 @@ def test_api_create_profile_leaves_profile_absent_when_weather_quota_is_exceeded
 
 
 def test_api_create_profile_rejects_invalid_fields(tmp_path: Path):
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(app, "/api/profile", {"weather": {}})
 
@@ -465,7 +449,7 @@ def test_api_create_profile_leaves_profile_absent_when_weather_validation_is_una
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
     executable = _wallpaper_engine_path(tmp_path)
     config_dir = tmp_path / "profile"
-    manager = ProfileManager(str(config_dir))
+    manager = ConfigStore(str(config_dir))
     app = build_api_app(manager)
 
     status, body = wsgi_post(app, "/api/profile", _profile_payload(executable))
@@ -484,7 +468,7 @@ def test_api_create_profile_logs_safe_weather_timeout_reason(tmp_path: Path, mon
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", timeout)
     executable = _wallpaper_engine_path(tmp_path)
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, _body = wsgi_post(app, "/api/profile", _profile_payload(executable))
 
@@ -504,7 +488,7 @@ def test_api_create_profile_rejects_incomplete_weather_response(tmp_path: Path, 
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
     executable = _wallpaper_engine_path(tmp_path)
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_post(app, "/api/profile", _profile_payload(executable))
 
@@ -515,10 +499,10 @@ def test_api_create_profile_rejects_incomplete_weather_response(tmp_path: Path, 
     assert profile_body == {"error": "profile_not_found"}
 
 
-def test_api_create_profile_rejects_existing_profile(profile_manager):
-    current = profile_manager.get_profile()
+def test_api_create_profile_rejects_existing_profile(config_store):
+    current = config_store.get_profile()
     assert current is not None
-    app = build_api_app(profile_manager)
+    app = build_api_app(config_store)
 
     status, body = wsgi_post(
         app,
@@ -530,14 +514,14 @@ def test_api_create_profile_rejects_existing_profile(profile_manager):
     assert body == {"error": "profile_already_exists"}
 
 
-def test_api_create_profile_reports_conflict_during_weather_outage(profile_manager, monkeypatch):
+def test_api_create_profile_reports_conflict_during_weather_outage(config_store, monkeypatch):
     class Response:
         status_code = 500
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
-    current = profile_manager.get_profile()
+    current = config_store.get_profile()
     assert current is not None
-    app = build_api_app(profile_manager)
+    app = build_api_app(config_store)
 
     status, body = wsgi_post(app, "/api/profile", _profile_payload(current.wallpaper_engine_path))
 
@@ -554,7 +538,7 @@ def test_api_create_profile_reports_conflict_before_startup_load(tmp_path: Path,
     config_dir = tmp_path / "profile"
     draft = Profile.model_validate(_profile_payload(executable))
     ProfileStore(str(config_dir)).commit(draft)
-    app = build_api_app(ProfileManager(str(config_dir)))
+    app = build_api_app(ConfigStore(str(config_dir)))
 
     status, body = wsgi_post(app, "/api/profile", draft.model_dump(mode="json"))
 
@@ -563,7 +547,7 @@ def test_api_create_profile_reports_conflict_before_startup_load(tmp_path: Path,
 
 
 def test_api_create_profile_reports_failed_stage(tmp_path: Path):
-    manager = ProfileManager(str(tmp_path / "profile"))
+    manager = ConfigStore(str(tmp_path / "profile"))
     app = build_api_app(manager)
     invalid_runtime = _profile_payload(r"Z:\missing\wallpaper64.exe")
 
@@ -573,13 +557,13 @@ def test_api_create_profile_reports_failed_stage(tmp_path: Path):
     assert body == {
         "error": "profile_create_failed",
         "stage": "compile",
-        "detail": "wallpaper_engine_config_not_found",
+        "detail": "wallpaper_engine_executable_not_found",
     }
 
 
 def test_api_replace_profile_requires_existing_resource(tmp_path: Path):
     executable = _wallpaper_engine_path(tmp_path)
-    app = build_api_app(ProfileManager(str(tmp_path / "profile")))
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
     status, body = wsgi_put(app, "/api/profile", _profile_payload(executable))
 
@@ -588,15 +572,15 @@ def test_api_replace_profile_requires_existing_resource(tmp_path: Path):
 
 
 def test_api_apply_profile_succeeds_during_weather_outage_when_weather_is_unchanged(
-    profile_manager,
+    config_store,
     monkeypatch,
 ):
     class Response:
         status_code = 500
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
-    app = build_api_app(profile_manager)
-    draft = _profile_payload_for(profile_manager, playlist="NEW")
+    app = build_api_app(config_store)
+    draft = _profile_payload_for(config_store, playlist="NEW")
 
     status, body = wsgi_put(app, "/api/profile", draft)
 
@@ -605,15 +589,15 @@ def test_api_apply_profile_succeeds_during_weather_outage_when_weather_is_unchan
 
 
 def test_api_apply_profile_maps_rejected_location_to_weather_location_field(
-    profile_manager,
+    config_store,
     monkeypatch,
 ):
     class Response:
         status_code = 400
 
     monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: Response())
-    app = build_api_app(profile_manager)
-    draft = _profile_payload_for(profile_manager)
+    app = build_api_app(config_store)
+    draft = _profile_payload_for(config_store)
     draft["weather"]["location"]["latitude"] = 30.0
 
     status, body = wsgi_put(app, "/api/profile", draft)
@@ -628,11 +612,26 @@ def test_api_apply_profile_maps_rejected_location_to_weather_location_field(
     ]
 
 
-def test_api_apply_profile_reports_failed_stage(profile_manager):
-    app = build_api_app(profile_manager)
+def test_api_apply_profile_reports_failed_stage(config_store, tmp_path: Path):
+    app = build_api_app(config_store)
     invalid_runtime = _profile_payload(r"Z:\missing\wallpaper64.exe", playlist="NEW")
 
     status, body = wsgi_put(app, "/api/profile", invalid_runtime)
+
+    assert "500" in status
+    assert body == {
+        "error": "profile_apply_failed",
+        "stage": "compile",
+        "detail": "wallpaper_engine_executable_not_found",
+    }
+
+    missing_config_dir = tmp_path / "missing-config"
+    missing_config_dir.mkdir()
+    exe_without_config = missing_config_dir / "wallpaper64.exe"
+    exe_without_config.write_text("fake", encoding="utf-8")
+    missing_config_payload = _profile_payload(str(exe_without_config), playlist="NEW")
+
+    status, body = wsgi_put(app, "/api/profile", missing_config_payload)
 
     assert "500" in status
     assert body == {

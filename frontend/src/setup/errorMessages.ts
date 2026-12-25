@@ -19,8 +19,6 @@ export function describeError(error: unknown, locale: Locale): string {
   const copy = COPY[locale]
   if (!(error instanceof ApiError)) return copy.errors.generic
   if (error.payload.error === "profile_already_exists") return copy.errors.profileAlreadyExists
-  if (error.payload.error === "profile_apply_timeout") return copy.errors.applyTimeout
-  if (error.payload.error === "profile_apply_unavailable") return copy.errors.applyUnavailable
   if (error.payload.error === "weather_validation_unavailable") {
     return `${copy.errors.weatherValidationUnavailable} ${describeNetworkFailure(error, locale)}`.trim()
   }

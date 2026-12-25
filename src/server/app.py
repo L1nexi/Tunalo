@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import bottle
 
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 from server.routes.profile import register_profile_routes
 from server.routes.profile_support import register_profile_support_routes
 from server.spa import register_spa_routes
 
 
-def build_api_app(profile_manager: ProfileManager) -> bottle.Bottle:
+def build_api_app(config_store: ConfigStore) -> bottle.Bottle:
     app = bottle.Bottle()
 
     @app.route("/api/health")
@@ -16,7 +16,7 @@ def build_api_app(profile_manager: ProfileManager) -> bottle.Bottle:
         bottle.response.content_type = "application/json; charset=utf-8"
         return {"ok": True}
 
-    register_profile_routes(app, profile_manager)
+    register_profile_routes(app, config_store)
     register_profile_support_routes(app)
 
     @app.route("/api/<path:path>", method=("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"))

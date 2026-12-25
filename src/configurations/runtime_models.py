@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+import re
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from core.models.association import Association
@@ -26,6 +27,17 @@ class ActivityMatcherConfig(BaseModel):
     pattern: str = Field(min_length=1)
     tag: Literal["work", "leisure"]
     case_sensitive: bool = False
+
+    @model_validator(mode="after")
+    def validate_regex_pattern(self) -> Self:
+        """Raise ValueError when a regex matcher contains an invalid pattern."""
+        if self.match == "regex":
+            flags = 0 if self.case_sensitive else re.IGNORECASE
+            try:
+                re.compile(self.pattern, flags)
+            except re.error as exc:
+                raise ValueError(f"invalid regex pattern: {exc}") from exc
+        return self
 
 
 class BasePolicyConfig(BaseModel):
@@ -100,7 +112,6 @@ class MatchingConfig(BaseModel):
 class SchedulerConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     wallpaper_engine_path: str = ""
-    language: Literal["zh", "en"] | None = None
     scenes: dict[str, SceneConfig] = Field(default_factory=dict)
     matching: MatchingConfig = Field(default_factory=MatchingConfig)
     policies: PoliciesConfig = Field(default_factory=PoliciesConfig)

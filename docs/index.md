@@ -63,6 +63,7 @@ ADR 记录已确定的架构选择及其理由。接口签名、执行步骤与�
 | [ADR-0004](adr/0004-context-salience-and-observation-boundaries.md)          | 有符号显著度、有限活动轨迹、季节与时段锚点、天气共同推导及观测边界。 | Accepted |
 | [ADR-0005](adr/0005-distribution-driven-execution-and-control-boundaries.md) | 分布距离驱动的执行时机、时序与防打扰职责、成功历史和记录边界。       | Accepted |
 | [ADR-0006](adr/0006-in-process-events-and-scheduler-consumption.md)          | 原进程内事件管线的决策与弃用原因；现采用显式接口与 tick listener。    | 已弃用 |
+| [ADR-0007](adr/0007-config-read-write-separation-and-scheduler-consumption.md) | 配置读写分离、版本化快照读模型 `ConfigReader`、调度器只读消费及核心去 UI 耦合。 | Accepted |
 
 ## Archived: Outdated
 

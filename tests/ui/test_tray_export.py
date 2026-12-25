@@ -7,14 +7,14 @@ from tkinter import messagebox
 import pytest
 
 from app.event_logger import JsonlEventLogger
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 from core.runtime.scheduler import Scheduler
 from ui import i18n
 from ui.tray import TrayIcon
 
 
 def _tray(tmp_path: Path) -> TrayIcon:
-    scheduler = Scheduler(ProfileManager(str(tmp_path)), JsonlEventLogger(str(tmp_path), session_id="trayexp00001"))
+    scheduler = Scheduler(ConfigStore(str(tmp_path)), JsonlEventLogger(str(tmp_path), session_id="trayexp00001"))
     return TrayIcon(scheduler)
 
 

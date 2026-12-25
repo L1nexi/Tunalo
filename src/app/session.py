@@ -12,11 +12,13 @@ from app.event_logger import JsonlEventLogger
 from app.startup import ensure_initial_profile
 from app.version import VERSION
 from app.weather_reminder import WeatherReminder
-from core.runtime.profile_manager import ProfileManager
+from core.runtime.config_store import ConfigStore
 from core.runtime.scheduler import Scheduler
+from core.state.action_events import ActionEventWriter
 from core.state.schedule_history import ScheduleHistoryStore
 from server.app import build_api_app
 from server.host import APIServer
+from ui.i18n import set_language
 from ui.schedule_history import ScheduleHistoryExporter
 from ui.settings_window import SettingsWindowController
 from ui.tray import TrayIcon
@@ -65,16 +67,19 @@ class AppSession:
         random.seed(random_seed)
         logger.info("Random seed: %d", random_seed)
 
-        profile_manager = ProfileManager(self.config_dir)
+        config_store = ConfigStore(
+            self.config_dir,
+            on_profile_published=lambda profile: set_language(profile.language),
+        )
         event_logger = JsonlEventLogger(self.data_dir, session_id=self.session_id)
         scheduler = Scheduler(
-            profile_manager=profile_manager,
+            config_reader=config_store,
             event_logger=event_logger,
             app_version=self.app_version,
         )
         schedule_history = ScheduleHistoryStore()
         api_server = APIServer(
-            build_api_app(profile_manager),
+            build_api_app(config_store),
             requested_port=self.api_port,
         )
 
@@ -90,15 +95,16 @@ class AppSession:
                 TrayIcon.show_startup_error(exc)
                 sys.exit(1)
 
-            profile_ready = ensure_initial_profile(profile_manager, launch_setup)
+            profile_ready = ensure_initial_profile(config_store, launch_setup)
             if not profile_ready:
                 logger.info("First-run setup closed before completion.")
                 return
 
             scheduler.initialize()
+            scheduler.add_tick_listener(ActionEventWriter(event_logger, scene_name_resolver=config_store.get_scene_name).on_tick)
             scheduler.add_tick_listener(schedule_history.update)
 
-            tray = TrayIcon(scheduler)
+            tray = TrayIcon(scheduler, scene_name_resolver=config_store.get_scene_name)
             reminder = WeatherReminder(tray.notify_weather_unavailable)
             scheduler.add_tick_listener(reminder.on_tick)
             settings_window = SettingsWindowController(
@@ -109,7 +115,7 @@ class AppSession:
             tray.on_export_schedule_history = ScheduleHistoryExporter(
                 schedule_history,
                 self.data_dir,
-                profile_manager,
+                config_store,
                 session_id=self.session_id,
             ).export
             scheduler.start()
