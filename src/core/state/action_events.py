@@ -70,7 +70,9 @@ class ActionEventWriter:
             },
             "factual_playlist": {
                 "status": factual_playlist.status.value,
-                "playlist": factual_playlist.playlist,
+                "playlists": list(factual_playlist.playlists),
+                "layout": factual_playlist.layout,
+                "display_count": factual_playlist.display_count,
                 "issue": factual_playlist.issue,
             },
         }

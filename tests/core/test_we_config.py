@@ -45,7 +45,9 @@ def test_probe_playlist_reads_current_playlist(tmp_path):
     state = WEConfigProber(exe).probe_playlist()
 
     assert state.status == FactualPlaylistStatus.PLAYLIST
-    assert state.playlist == "Focus"
+    assert state.playlists == ("Focus",)
+    assert state.layout is None
+    assert state.display_count == 1
     assert state.source == os.path.join(str(tmp_path), "config.json")
 
 
@@ -55,9 +57,10 @@ def test_probe_playlist_reports_no_playlist_without_a_playlist_name(tmp_path):
         _user_config(
             {
                 "wallpaperconfig": {
+                    "layout": 0,
                     "selectedwallpapers": {
                         "monitor0": {"file": "projects/example/project.json"},
-                    }
+                    },
                 }
             }
         ),
@@ -66,7 +69,9 @@ def test_probe_playlist_reports_no_playlist_without_a_playlist_name(tmp_path):
     state = WEConfigProber(exe).probe_playlist()
 
     assert state.status == FactualPlaylistStatus.NO_PLAYLIST
-    assert state.playlist is None
+    assert state.playlists == ()
+    assert state.layout == 0
+    assert state.display_count == 1
 
 
 def test_probe_playlist_reports_no_playlist_without_wallpaperconfig(tmp_path):
@@ -78,6 +83,9 @@ def test_probe_playlist_reports_no_playlist_without_wallpaperconfig(tmp_path):
     state = WEConfigProber(exe).probe_playlist()
 
     assert state.status == FactualPlaylistStatus.NO_PLAYLIST
+    assert state.playlists == ()
+    assert state.layout is None
+    assert state.display_count is None
 
 
 def test_probe_playlist_reports_unknown_for_unreadable_json(tmp_path):
@@ -109,7 +117,9 @@ def test_probe_playlist_accepts_same_playlist_on_multiple_displays(tmp_path):
     state = WEConfigProber(exe).probe_playlist()
 
     assert state.status == FactualPlaylistStatus.PLAYLIST
-    assert state.playlist == "Focus"
+    assert state.playlists == ("Focus",)
+    assert state.layout is None
+    assert state.display_count == 2
 
 
 def test_probe_playlist_reports_ambiguous_for_different_display_playlists(
@@ -120,10 +130,11 @@ def test_probe_playlist_reports_ambiguous_for_different_display_playlists(
         _user_config(
             {
                 "wallpaperconfig": {
+                    "layout": 0,
                     "selectedwallpapers": {
-                        "monitor0": {"playlist": {"name": "Focus"}},
-                        "monitor1": {"playlist": {"name": "Rain"}},
-                    }
+                        "monitor0": {"playlist": {"name": "Rain"}},
+                        "monitor1": {"playlist": {"name": "Focus"}},
+                    },
                 }
             }
         ),
@@ -132,6 +143,9 @@ def test_probe_playlist_reports_ambiguous_for_different_display_playlists(
     state = WEConfigProber(exe).probe_playlist()
 
     assert state.status == FactualPlaylistStatus.AMBIGUOUS
+    assert state.playlists == ("Focus", "Rain")
+    assert state.layout == 0
+    assert state.display_count == 2
     assert state.issue == "multiple_wallpaper_playlists"
 
 

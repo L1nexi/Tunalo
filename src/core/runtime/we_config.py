@@ -37,21 +37,33 @@ class WEConfigProber:
             )
 
         wallpaper_config = general.get("wallpaperconfig")
-        names = _extract_current_playlist_names(wallpaper_config.get("selectedwallpapers")) if isinstance(wallpaper_config, dict) else set()
-        if not names:
+        raw_layout = wallpaper_config.get("layout") if isinstance(wallpaper_config, dict) else None
+        layout = raw_layout if isinstance(raw_layout, int) and not isinstance(raw_layout, bool) else None
+        selected_wallpapers = wallpaper_config.get("selectedwallpapers") if isinstance(wallpaper_config, dict) else None
+        display_count = len(selected_wallpapers) if isinstance(selected_wallpapers, dict) else None
+        sorted_names = tuple(sorted(_extract_current_playlist_names(selected_wallpapers)))
+        if not sorted_names:
             return FactualPlaylistState(
                 status=FactualPlaylistStatus.NO_PLAYLIST,
+                playlists=(),
+                layout=layout,
+                display_count=display_count,
                 source=config_json,
             )
-        if len(names) > 1:
+        if len(sorted_names) > 1:
             return FactualPlaylistState(
                 status=FactualPlaylistStatus.AMBIGUOUS,
+                playlists=sorted_names,
+                layout=layout,
+                display_count=display_count,
                 source=config_json,
                 issue="multiple_wallpaper_playlists",
             )
         return FactualPlaylistState(
             status=FactualPlaylistStatus.PLAYLIST,
-            playlist=next(iter(names)),
+            playlists=sorted_names,
+            layout=layout,
+            display_count=display_count,
             source=config_json,
         )
 

@@ -49,7 +49,13 @@ APPLIED_DETAILS = {
     "timing": {"distance": 0.6789, "reference_distance": 0.125, "interval": 3.4568, "elapsed": 12.3457},
     "disturbance": {"blocked_by": ["fullscreen", "cpu"], "idle_seconds": 12.3457, "cpu_percent": 91.2346, "fullscreen": True},
     "weather": {"available": True, "type": "rain", "last_success_at": 1714790000.0},
-    "factual_playlist": {"status": "playlist", "playlist": "Focus", "issue": None},
+    "factual_playlist": {
+        "status": "playlist",
+        "playlists": ["Focus"],
+        "layout": 0,
+        "display_count": 1,
+        "issue": None,
+    },
 }
 
 
@@ -72,7 +78,13 @@ def manual_apply(tick_id: int, *, executed: bool, error: str | None = None) -> T
             ),
             mode_evaluation=ModeEvaluation(
                 mode=DecisionMode.MANUAL,
-                factual_playlist=FactualPlaylistState(status=FactualPlaylistStatus.PLAYLIST, playlist="Focus", source=LOCAL_WE_CONFIG),
+                factual_playlist=FactualPlaylistState(
+                    status=FactualPlaylistStatus.PLAYLIST,
+                    playlists=("Focus",),
+                    layout=0,
+                    display_count=1,
+                    source=LOCAL_WE_CONFIG,
+                ),
             ),
             decision=Decision(
                 action=Action.APPLY,
@@ -141,3 +153,33 @@ def test_action_events_keep_the_local_we_config_path_and_the_weather_source_out_
     log = event_log(tmp_path, [manual_apply(tick_id=1, executed=False, error="playlist_not_found")])
 
     assert [private for private in (LOCAL_WE_CONFIG, WEATHER_SOURCE) if private in log] == []
+
+
+def test_action_event_includes_conflicting_playlists_for_ambiguous_probe(tmp_path: Path) -> None:
+    base = manual_apply(tick_id=1, executed=True)
+    ambiguous = replace(
+        base,
+        schedule=replace(
+            base.schedule,
+            mode_evaluation=ModeEvaluation(
+                mode=DecisionMode.MANUAL,
+                factual_playlist=FactualPlaylistState(
+                    status=FactualPlaylistStatus.AMBIGUOUS,
+                    playlists=("Focus", "Rain"),
+                    layout=0,
+                    display_count=2,
+                    source=LOCAL_WE_CONFIG,
+                    issue="multiple_wallpaper_playlists",
+                ),
+            ),
+        ),
+    )
+    (record,) = [json.loads(line) for line in event_log(tmp_path, [ambiguous]).splitlines()]
+
+    assert record["data"]["factual_playlist"] == {
+        "status": "ambiguous",
+        "playlists": ["Focus", "Rain"],
+        "layout": 0,
+        "display_count": 2,
+        "issue": "multiple_wallpaper_playlists",
+    }

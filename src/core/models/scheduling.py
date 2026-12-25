@@ -40,7 +40,9 @@ class FactualPlaylistStatus(StrEnum):
 @dataclass(frozen=True)
 class FactualPlaylistState:
     status: FactualPlaylistStatus
-    playlist: str | None = None
+    playlists: tuple[str, ...] = ()
+    layout: int | None = None
+    display_count: int | None = None
     source: str | None = None
     issue: str | None = None
 

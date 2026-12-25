@@ -69,6 +69,7 @@ class CompiledActivityMatcher:
 class ActivityPolicy(Policy):
     config_key = "activity"
     WINDOW_SIZE = 600
+    UNATTENDED_IDLE_SECONDS: float = 900.0
 
     def __init__(self, config: ActivityPolicyConfig) -> None:
         """Build the configured classifier and observation window.
@@ -125,6 +126,10 @@ class ActivityPolicy(Policy):
             window_title=context.window.title,
             process=context.window.process,
         )
+
+        if not context.fullscreen and context.idle >= self.UNATTENDED_IDLE_SECONDS:
+            details.match_source = "idle"
+            return ActivityKind.OTHER, details
 
         matched = self._select_matcher(context)
         if matched is not None:

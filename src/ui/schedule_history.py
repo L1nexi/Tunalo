@@ -159,7 +159,9 @@ class ControllerDto(ExportDto):
 
 class FactualPlaylistDto(ExportDto):
     status: FactualPlaylistStatus
-    playlist: str | None
+    playlists: list[str]
+    layout: int | None
+    display_count: int | None
     issue: str | None
 
 
@@ -233,7 +235,13 @@ class ScheduleHistoryDocumentDto(ExportDto):
 
 
 def _factual_playlist(state: FactualPlaylistState) -> FactualPlaylistDto:
-    return FactualPlaylistDto(status=state.status, playlist=_playlist_or_none(state.playlist), issue=state.issue)
+    return FactualPlaylistDto(
+        status=state.status,
+        playlists=list(state.playlists),
+        layout=state.layout,
+        display_count=state.display_count,
+        issue=state.issue,
+    )
 
 
 def _weather_snapshot(weather: WeatherData | None) -> WeatherSnapshotDto:

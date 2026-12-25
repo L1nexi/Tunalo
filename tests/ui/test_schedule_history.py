@@ -90,7 +90,13 @@ def rejected_manual_apply() -> TickTrace:
             ),
             mode_evaluation=ModeEvaluation(
                 mode=DecisionMode.MANUAL,
-                factual_playlist=FactualPlaylistState(status=FactualPlaylistStatus.PLAYLIST, playlist="Focus", source=LOCAL_WE_CONFIG),
+                factual_playlist=FactualPlaylistState(
+                    status=FactualPlaylistStatus.PLAYLIST,
+                    playlists=("Focus",),
+                    layout=0,
+                    display_count=1,
+                    source=LOCAL_WE_CONFIG,
+                ),
             ),
             decision=Decision(
                 action=Action.APPLY,
@@ -134,6 +140,7 @@ def _make_trace(
     disturbance: DisturbanceEvaluation | None = None,
     weather: WeatherData | None = None,
     sun_times: SunTimesData | None = None,
+    factual_playlist: FactualPlaylistState | None = None,
     policy_evaluations: list[PolicyEvaluation] | None = None,
 ) -> TickTrace:
     current_time = time.localtime(1714800000)
@@ -159,7 +166,9 @@ def _make_trace(
                 reason="best_effort",
                 policy_evaluations=policy_evaluations or [],
             ),
-            mode_evaluation=ModeEvaluation(mode=mode),
+            mode_evaluation=(
+                ModeEvaluation(mode=mode, factual_playlist=factual_playlist) if factual_playlist is not None else ModeEvaluation(mode=mode)
+            ),
             decision=Decision(
                 action=action_kind,
                 target=best_scenes,
@@ -268,7 +277,13 @@ def test_export_names_its_version_and_scene_catalog(exported: dict[str, Any]) ->
 def test_export_records_the_decision_and_why_it_failed(exported: dict[str, Any]) -> None:
     assert exported["ticks"][0]["think"]["decision"] == {
         "mode": "manual",
-        "factual_playlist": {"status": "playlist", "playlist": "Focus", "issue": None},
+        "factual_playlist": {
+            "status": "playlist",
+            "playlists": ["Focus"],
+            "layout": 0,
+            "display_count": 1,
+            "issue": None,
+        },
         "action": "apply",
         "executed": False,
         "error": "playlist_not_found",
@@ -384,7 +399,13 @@ def test_custom_scene_identity_survives_the_export(tmp_path: Path, executed: boo
     assert tick["summary"]["active_scenes"] == [expected_active]
     assert tick["think"]["decision"] == {
         "mode": "manual",
-        "factual_playlist": {"status": "unknown", "playlist": None, "issue": None},
+        "factual_playlist": {
+            "status": "unknown",
+            "playlists": [],
+            "layout": None,
+            "display_count": None,
+            "issue": None,
+        },
         "action": "apply",
         "executed": executed,
         "error": None,
@@ -416,3 +437,27 @@ def test_unapplied_ticks_are_retained_in_history(tmp_path: Path, mode: DecisionM
         "has_event": False,
     }
     assert tick["think"]["decision"]["mode"] == mode.value
+
+
+def test_history_exports_conflicting_playlists_for_ambiguous_probe(tmp_path: Path) -> None:
+    ambiguous = _make_trace(
+        tick_id=1,
+        factual_playlist=FactualPlaylistState(
+            status=FactualPlaylistStatus.AMBIGUOUS,
+            playlists=("Focus", "Rain"),
+            layout=0,
+            display_count=2,
+            source=LOCAL_WE_CONFIG,
+            issue="multiple_wallpaper_playlists",
+        ),
+    )
+
+    tick = exported_ticks(tmp_path, [ambiguous])["ticks"][0]
+
+    assert tick["think"]["decision"]["factual_playlist"] == {
+        "status": "ambiguous",
+        "playlists": ["Focus", "Rain"],
+        "layout": 0,
+        "display_count": 2,
+        "issue": "multiple_wallpaper_playlists",
+    }

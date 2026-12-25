@@ -54,7 +54,7 @@ class Salience(RootModel[dict[SemanticItem, FiniteFloat]]):
 
 @dataclass
 class ActivityDetails:
-    match_source: Literal["title", "process", "none"] = "none"
+    match_source: Literal["title", "process", "idle", "none"] = "none"
     matched_rule: str | None = None
     matched_tag: str | None = None
     window_title: str = ""

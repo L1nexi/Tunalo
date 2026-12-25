@@ -73,7 +73,7 @@ def test_controller_returns_evaluations_in_every_mode_without_advancing_success(
 @pytest.mark.parametrize(
     "factual",
     [
-        FactualPlaylistState(status=FactualPlaylistStatus.PLAYLIST, playlist="Other"),
+        FactualPlaylistState(status=FactualPlaylistStatus.PLAYLIST, playlists=("Other",)),
         FactualPlaylistState(status=FactualPlaylistStatus.UNKNOWN),
         FactualPlaylistState(status=FactualPlaylistStatus.AMBIGUOUS),
     ],

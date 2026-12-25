@@ -106,6 +106,56 @@ def test_observation_counts_cover_only_the_most_recent_600_slots() -> None:
     assert evaluation.details.observation_counts == {"work": 200, "leisure": 400}
 
 
+def test_non_fullscreen_idle_below_threshold_still_matches_activity() -> None:
+    policy = ActivityPolicy(activity_config())
+    context = observation("code.exe")
+    context.idle = 899.0
+    context.fullscreen = False
+
+    evaluation = policy.evaluate(context)
+
+    assert evaluation.details.match_source == "process"
+    assert evaluation.details.matched_rule == "code"
+    assert evaluation.details.matched_tag == "work"
+    assert evaluation.salience["work"] > 0
+
+
+def test_non_fullscreen_unattended_idle_decays_established_activity_to_neutral() -> None:
+    policy = ActivityPolicy(activity_config())
+    for _ in range(600):
+        established = policy.evaluate(observation("code.exe"))
+    assert established.salience["work"] == 1.0
+
+    idle_context = observation("code.exe")
+    idle_context.idle = 900.0
+    idle_context.fullscreen = False
+    first_idle = policy.evaluate(idle_context)
+
+    assert first_idle.details.match_source == "idle"
+    assert first_idle.details.matched_rule is None
+    assert first_idle.details.matched_tag is None
+    assert first_idle.salience["work"] < 1.0
+
+    for _ in range(599):
+        neutral = policy.evaluate(idle_context)
+    assert neutral.salience == {"work": 0.0, "leisure": 0.0}
+
+
+def test_fullscreen_unattended_idle_preserves_activity_matching() -> None:
+    policy = ActivityPolicy(activity_config(age_scale=300))
+    for _ in range(600):
+        policy.evaluate(observation("code.exe"))
+
+    fullscreen_context = observation("code.exe")
+    fullscreen_context.idle = 3600.0
+    fullscreen_context.fullscreen = True
+    evaluation = policy.evaluate(fullscreen_context)
+
+    assert evaluation.details.match_source == "process"
+    assert evaluation.details.matched_tag == "work"
+    assert evaluation.salience["work"] == 1.0
+
+
 @pytest.mark.parametrize(
     "process,title,expected",
     [
@@ -313,13 +363,13 @@ def test_drizzle_strengthening_increases_rain_support() -> None:
     light = policy.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))).salience
     ordinary = policy.evaluate(Context(weather=WeatherData(type=WeatherType.DRIZZLE))).salience
     heavy = policy.evaluate(Context(weather=WeatherData(type=WeatherType.DENSE_DRIZZLE))).salience
-    assert 0 < light["rain"] < ordinary["rain"] < heavy["rain"] < 1
+    assert 0.9 <= light["rain"] < ordinary["rain"] < heavy["rain"] < 1
 
 
 @pytest.mark.parametrize(
     "weather_type, strength",
     [
-        (WeatherType.LIGHT_RAIN, 0.75),
+        (WeatherType.LIGHT_RAIN, 0.96),
         (WeatherType.RAIN, 1.0),
         (WeatherType.HEAVY_RAIN, 2.0),
         (WeatherType.VIOLENT_RAIN_SHOWER, 4.0),
@@ -328,6 +378,29 @@ def test_drizzle_strengthening_increases_rain_support() -> None:
 def test_rain_levels_use_the_decided_salience_anchors(weather_type: WeatherType, strength: float) -> None:
     result = WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=WeatherData(type=weather_type))).salience
     assert result["rain"] == strength
+
+
+@pytest.mark.parametrize(
+    "weather_type",
+    [WeatherType.LIGHT_DRIZZLE, WeatherType.LIGHT_FREEZING_DRIZZLE, WeatherType.LIGHT_SNOW, WeatherType.SNOW_GRAINS],
+)
+def test_light_precipitation_selects_weather_tier_over_peak_winter(weather_type: WeatherType) -> None:
+    selector = Selector(
+        {
+            "rain_snow": Association(SemanticItem.RAIN, SemanticItem.SNOW),
+            "winter": Association(SemanticItem.WINTER),
+        },
+        [WeatherPolicy(WeatherPolicyConfig()), SeasonPolicy(SeasonPolicyConfig())],
+        MatchingConfig(preference_tiers=[["weather"], ["season"]]),
+    )
+    context = observation(day=355)
+    context.weather = WeatherData(type=weather_type)
+
+    result = selector.select(context)
+
+    assert result.selected_tier == 0
+    assert result.sources == ["weather"]
+    assert result.probabilities == {"rain_snow": 1.0, "winter": 0.0}
 
 
 @pytest.mark.parametrize(
@@ -405,7 +478,7 @@ def test_snow_strength_increases_without_inventing_rain() -> None:
     light = policy.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_SNOW))).salience
     ordinary = policy.evaluate(Context(weather=WeatherData(type=WeatherType.SNOW))).salience
     heavy = policy.evaluate(Context(weather=WeatherData(type=WeatherType.HEAVY_SNOW))).salience
-    assert (light["snow"], ordinary["snow"], heavy["snow"]) == (0.25, 0.75, 1.5)
+    assert (light["snow"], ordinary["snow"], heavy["snow"]) == (0.92, 1.0, 1.5)
     assert light["rain"] == ordinary["rain"] == heavy["rain"] == 0
 
 
