@@ -63,7 +63,7 @@ class _PublishedProfile:
     config: SchedulerConfig
 
 
-class ConfigStore:
+class ConfigStore(ConfigReader):
     """Own Profile persistence, compilation, and versioned snapshot publishing."""
 
     def __init__(

@@ -28,13 +28,12 @@ from core.models.scheduling import (
 )
 from core.models.selection import (
     ActivityDetails,
-    ActivityEvaluation,
     ContextVariable,
-    PolicyEvaluation,
+    ItemSignal,
+    PolicyOutput,
     Selection,
     SemanticItem,
     TimeDetails,
-    TimeEvaluation,
 )
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
@@ -89,15 +88,10 @@ def _rejected_manual_apply() -> TickTrace:
             ),
             selection=Selection(
                 probabilities={"day_work": 0.25, "rain": 0.75, "unused": 0.0},
-                salience={SemanticItem.WORK: 0.9, SemanticItem.RAIN: 2.43816},
-                reason="preference",
-                selected_tier=1,
-                sources=[ContextVariable.WEATHER, ContextVariable.ACTIVITY],
-                variable_budgets={ContextVariable.WEATHER: 0.74996, ContextVariable.ACTIVITY: 0.25004},
-                policy_evaluations=[
-                    ActivityEvaluation(
-                        policy_id="activity",
-                        salience={SemanticItem.WORK: 0.9, SemanticItem.LEISURE: 0.0},
+                policy_outputs={
+                    ContextVariable.ACTIVITY: PolicyOutput(
+                        variable=ContextVariable.ACTIVITY,
+                        items={SemanticItem.WORK: ItemSignal(fit=0.9, claim=0.9)},
                         details=ActivityDetails(
                             match_source="process",
                             matched_rule="code",
@@ -107,13 +101,16 @@ def _rejected_manual_apply() -> TickTrace:
                             observation_counts={"work": 400, "other": 200},
                         ),
                     ),
-                    TimeEvaluation(
-                        policy_id="time",
-                        salience={SemanticItem.DAY: 0.8},
+                    ContextVariable.TIME: PolicyOutput(
+                        variable=ContextVariable.TIME,
+                        items={SemanticItem.DAY: ItemSignal(fit=0.8, claim=0.8)},
                         details=TimeDetails(hour=12.5, virtual_hour=6.5, day_start_hour=6.0, night_start_hour=18.0, peaks={"day": 12.0}),
                     ),
-                    WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
-                ],
+                    ContextVariable.WEATHER: WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
+                },
+                reason="cascade",
+                variable_budgets={ContextVariable.WEATHER: 0.74996, ContextVariable.ACTIVITY: 0.25004},
+                scene_compat={"day_work": 0.75, "rain": 1.0, "unused": 1.0},
             ),
             mode_evaluation=ModeEvaluation(
                 mode=DecisionMode.MANUAL,
@@ -145,7 +142,7 @@ def _timed_pause() -> TickTrace:
         pause_until=1714803600.0,
         schedule=ScheduleResult(
             context=Context(),
-            selection=Selection(probabilities={}, salience={}, reason="no_safe_scenes"),
+            selection=Selection(probabilities={}, reason="no_safe_scenes"),
             mode_evaluation=ModeEvaluation(mode=DecisionMode.PAUSE),
             decision=Decision(action=Action.PAUSE, target=Scenes(), timing=_idle_timing(), disturbance=DisturbanceEvaluation()),
             action=ActionResult(),
@@ -168,7 +165,7 @@ def _make_trace(
     weather: WeatherData | None = None,
     sun_times: SunTimesData | None = None,
     factual_playlist: FactualPlaylistState | None = None,
-    policy_evaluations: list[PolicyEvaluation] | None = None,
+    policy_outputs: dict[ContextVariable, PolicyOutput] | None = None,
 ) -> TickTrace:
     current_time = time.localtime(1714800000)
     best_scenes = Scenes([matched_scene]) if matched_scene else Scenes()
@@ -189,9 +186,8 @@ def _make_trace(
             ),
             selection=Selection(
                 probabilities={matched_scene: 1.0, "zero_scene": 0.0} if matched_scene else {},
-                salience={"work": 0.8, "rain": 0.4},
-                reason="best_effort",
-                policy_evaluations=policy_evaluations or [],
+                policy_outputs=policy_outputs or {},
+                reason="fallback",
             ),
             mode_evaluation=(
                 ModeEvaluation(mode=mode, factual_playlist=factual_playlist) if factual_playlist is not None else ModeEvaluation(mode=mode)
@@ -318,7 +314,15 @@ def test_export_flattens_ticks_removes_redundancy_and_disambiguates_active_scene
         "observation_counts": {"work": 400, "other": 200},
     }
     assert think["time"] == {"hour": 12.5, "virtual_hour": 6.5, "day_start_hour": 6.0, "night_start_hour": 18.0}
-    assert list(think["salience"].items()) == [("rain", 2.4382), ("work", 0.9)]
+    assert think["signals"]["activity"] == {"work": {"fit": 0.9, "claim": 0.9}}
+    assert think["signals"]["time"] == {"day": {"fit": 0.8, "claim": 0.8}}
+    assert think["signals"]["weather"]["rain"] == {"fit": 1.0, "claim": 1.0}
+    assert think["selection"] == {
+        "reason": "cascade",
+        "variable_budgets": {"weather": 0.75, "activity": 0.25},
+        "excluded_scenes": {},
+        "suppressed_scenes": {"day_work": 0.75},
+    }
     assert list(first["act"]["scene_probabilities"].items()) == [("rain", 0.75), ("day_work", 0.25)]
     assert think["decision"] == {
         "mode": "manual",
@@ -373,7 +377,7 @@ def test_history_tracks_active_scenes_before_and_after_successful_apply(tmp_path
 def test_history_merges_weather_mapped_flag_into_sense(tmp_path: Path, weather_type: WeatherType | None, available: bool, mapped: bool) -> None:
     weather = WeatherData(type=weather_type)
     evaluation = WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=weather))
-    _, payload = _exported(tmp_path, [_make_trace(weather=weather, policy_evaluations=[evaluation])])
+    _, payload = _exported(tmp_path, [_make_trace(weather=weather, policy_outputs={ContextVariable.WEATHER: evaluation})])
 
     assert payload["ticks"][0]["sense"]["weather"] == {
         "available": available,

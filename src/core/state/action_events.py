@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from core.models.event import EventLogger, EventType
 from core.models.scheduling import Action
+from core.models.selection import ContextVariable, PolicyOutput
 from core.models.trace import TickTrace
 from core.state.deferral import DeferralTracker
 
@@ -14,6 +15,19 @@ logger = logging.getLogger("Tunalo.Actions")
 
 def _rounded(value: float | None) -> float | None:
     return None if value is None else round(value, 4)
+
+
+def _format_signals(policy_outputs: Mapping[ContextVariable, PolicyOutput]) -> dict[str, dict[str, dict[str, float]]]:
+    formatted: dict[str, dict[str, dict[str, float]]] = {}
+    for variable, output in policy_outputs.items():
+        items = {
+            item.value: {"fit": round(signal.fit, 4), "claim": round(signal.claim, 4)}
+            for item, signal in output.items.items()
+            if signal.fit != 0.0 or signal.claim != 0.0
+        }
+        if items:
+            formatted[variable.value] = items
+    return formatted
 
 
 def _display_scene(scene_id: str, resolver: Callable[[str], str | None] | None) -> str:
@@ -78,14 +92,13 @@ class ActionEventWriter:
             "candidate_scenes": decision.target.ids(),
             "selected_scene": result.selected_scene,
             "target_playlist": result.target_playlist,
-            "salience": {item: _rounded(value) for item, value in selection.salience.items()},
+            "signals": _format_signals(selection.policy_outputs),
             "probabilities": {scene_id: _rounded(value) for scene_id, value in selection.probabilities.items()},
             "selection": {
                 "reason": selection.reason,
-                "selected_tier": selection.selected_tier,
-                "sources": [source.value for source in selection.sources],
                 "variable_budgets": {variable.value: _rounded(budget) for variable, budget in selection.variable_budgets.items()},
                 "excluded_scenes": {scene_id: sorted(item.value for item in items) for scene_id, items in selection.excluded_scenes.items()},
+                "suppressed_scenes": {scene_id: _rounded(compat) for scene_id, compat in selection.scene_compat.items() if 0.0 < compat < 1.0},
             },
             "timing": {
                 "distance": _rounded(decision.timing.distance),

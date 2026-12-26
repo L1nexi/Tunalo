@@ -23,7 +23,7 @@ from core.models.scheduling import (
     ScheduleResult,
     TimingEvaluation,
 )
-from core.models.selection import ContextVariable, Selection, SemanticItem
+from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, Selection, SemanticItem
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.state.action_events import ActionEventWriter
@@ -38,14 +38,16 @@ APPLIED_DETAILS = {
     "candidate_scenes": ["rain", "day_work"],
     "selected_scene": "rain",
     "target_playlist": "Rain",
-    "salience": {"rain": 2.4382, "clear": -1, "work": 0.9},
+    "signals": {
+        "weather": {"rain": {"fit": 1.0, "claim": 1.0}, "clear": {"fit": -1.0, "claim": 0.0}},
+        "activity": {"work": {"fit": 0.9, "claim": 0.9}},
+    },
     "probabilities": {"rain": 0.75, "sunny": 0.0, "day_work": 0.25},
     "selection": {
-        "reason": "preference",
-        "selected_tier": 1,
-        "sources": ["weather", "activity"],
+        "reason": "cascade",
         "variable_budgets": {"weather": 0.75, "activity": 0.25},
         "excluded_scenes": {"sunny": ["clear"]},
+        "suppressed_scenes": {"day_work": 0.75},
     },
     "timing": {"distance": 0.6789, "reference_distance": 0.125, "interval": 3.4568, "elapsed": 12.3457},
     "disturbance": {
@@ -76,12 +78,23 @@ def manual_apply(tick_id: int, *, executed: bool, error: str | None = None) -> T
             context=Context(weather=WeatherData(type=WeatherType.RAIN, last_success_at=1714790000.0, source_fingerprint=WEATHER_SOURCE)),
             selection=Selection(
                 probabilities={"rain": 0.75, "sunny": 0.0, "day_work": 0.25},
-                salience={SemanticItem.RAIN: 2.43816, SemanticItem.CLEAR: -1.0, SemanticItem.WORK: 0.9},
-                reason="preference",
-                selected_tier=1,
-                sources=[ContextVariable.WEATHER, ContextVariable.ACTIVITY],
+                policy_outputs={
+                    ContextVariable.WEATHER: PolicyOutput(
+                        variable=ContextVariable.WEATHER,
+                        items={
+                            SemanticItem.RAIN: ItemSignal(fit=1.0, claim=1.0),
+                            SemanticItem.CLEAR: ItemSignal(fit=-1.0, claim=0.0),
+                        },
+                    ),
+                    ContextVariable.ACTIVITY: PolicyOutput(
+                        variable=ContextVariable.ACTIVITY,
+                        items={SemanticItem.WORK: ItemSignal(fit=0.9, claim=0.9)},
+                    ),
+                },
+                reason="cascade",
                 variable_budgets={ContextVariable.WEATHER: 0.75, ContextVariable.ACTIVITY: 0.25},
                 excluded_scenes={"sunny": frozenset({SemanticItem.CLEAR})},
+                scene_compat={"rain": 1.0, "sunny": 0.0, "day_work": 0.75},
             ),
             mode_evaluation=ModeEvaluation(
                 mode=DecisionMode.MANUAL,

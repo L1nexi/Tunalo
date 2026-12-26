@@ -9,8 +9,9 @@ from configurations.profile import Profile
 from configurations.profile_compiler import ProfileCompiler
 from configurations.profile_store import ProfileStore
 from core.models.context import Context, WeatherData, WindowData
+from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, SemanticItem
 from core.models.weather import WeatherType
-from core.policies import POLICY_REGISTRY
+from core.policies import ActivityPolicy, SeasonPolicy, TimePolicy, WeatherPolicy
 from core.runtime.selector import Selector
 
 
@@ -30,7 +31,12 @@ def profile(**overrides) -> Profile:
 
 def selector_for(user_profile: Profile, counts: dict[str, int]) -> Selector:
     config = ProfileCompiler.compile(user_profile, playlist_item_counts=counts)
-    policies = [cls(getattr(config.policies, cls.config_key)) for cls in POLICY_REGISTRY]
+    policies = [
+        ActivityPolicy(config.policies.activity),
+        TimePolicy(config.policies.time),
+        SeasonPolicy(config.policies.season),
+        WeatherPolicy(config.policies.weather),
+    ]
     return Selector({scene_id: scene.associations for scene_id, scene in config.scenes.items()}, policies, config.matching)
 
 
@@ -52,19 +58,20 @@ def test_profile_requires_an_enabled_scene():
 
 
 def test_compiled_preference_changes_distribution_using_real_policies():
-    unpreferred = selector_for(profile(), {})
-    preferred = selector_for(profile(matching={"preference_tiers": [["weather"], ["activity", "season"]]}), {})
+    base = {"activity": {"work_processes": ["code"]}}
+    unpreferred = selector_for(profile(**base), {})
+    preferred = selector_for(profile(**base, matching={"preference_tiers": [["weather"], ["activity", "season"]]}), {})
     context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.HEAVY_RAIN))
     for _ in range(600):
         ordinary = unpreferred.select(context)
         weather_first = preferred.select(context)
-    assert weather_first.probabilities["rain"] == 1
+    assert weather_first.probabilities["rain"] > ordinary.probabilities["rain"]
     assert ordinary.probabilities["day_work"] > 0
-    assert ordinary.salience == weather_first.salience
+    assert ordinary.policy_outputs == weather_first.policy_outputs
 
 
 def test_m20_playlist_name_size_and_many_to_one_binding_do_not_change_scene_probabilities():
-    first_profile = profile()
+    first_profile = profile(activity={"work_processes": ["code"]})
     del first_profile.scenes["summer"]
     second_profile = first_profile.model_copy(deep=True)
     for scene in second_profile.scenes.values():
@@ -79,13 +86,19 @@ def test_m20_playlist_name_size_and_many_to_one_binding_do_not_change_scene_prob
     assert a.probabilities["day_work"] > 0
 
 
-def test_product_defaults_satisfy_strength_two_rain_budget_constraint():
-    from core.models.selection import Salience
+def test_product_defaults_satisfy_stronger_rain_budget_constraint():
     from core.runtime.selector import calculate_distribution
 
     config = ProfileCompiler.compile(profile(matching={"preference_tiers": [["weather", "activity", "time"]]}))
+    outputs = [
+        PolicyOutput(variable=ContextVariable.WEATHER, items={SemanticItem.RAIN: ItemSignal(fit=1.0, claim=0.95)}),
+        PolicyOutput(variable=ContextVariable.ACTIVITY, items={SemanticItem.WORK: ItemSignal(fit=1.0, claim=0.4)}),
+        PolicyOutput(variable=ContextVariable.TIME, items={SemanticItem.DAY: ItemSignal(fit=1.0, claim=0.4)}),
+    ]
     result = calculate_distribution(
-        Salience({"rain": 2, "work": 1, "day": 1}), {scene_id: scene.associations for scene_id, scene in config.scenes.items()}, config.matching
+        outputs,
+        {scene_id: scene.associations for scene_id, scene in config.scenes.items()},
+        config.matching.preference_tiers,
     )
     assert result.probabilities["rain"] > result.probabilities["day_work"]
 
@@ -104,10 +117,12 @@ def test_user_activity_rules_replace_defaults_and_classify_all_four_groups(
 ) -> None:
     selector = selector_for(profile(activity=activity), {})
     result = selector.select(Context(window=WindowData(process=process, title=title)))
-    assert result.salience[expected] > 0
+    assert result.policy_outputs[ContextVariable.ACTIVITY].signal_for(SemanticItem(expected)).fit > 0
     # Product-only rules must not sneak into a custom classifier.
     unrelated = selector_for(profile(activity=activity), {}).select(Context(window=WindowData(process="vlc.exe")))
-    assert unrelated.salience["work"] == unrelated.salience["leisure"] == 0
+    activity_output = unrelated.policy_outputs[ContextVariable.ACTIVITY]
+    assert activity_output.signal_for(SemanticItem.WORK).fit == 0
+    assert activity_output.signal_for(SemanticItem.LEISURE).fit == 0
 
 
 @pytest.mark.parametrize(
@@ -133,8 +148,8 @@ def test_custom_activity_rules_survive_profile_store_round_trip(tmp_path: Path, 
     context = Context(window=WindowData(process="code.exe"))
     before = selector_for(current, {}).select(context)
     after = selector_for(restored, {}).select(context)
-    assert after.salience == before.salience
-    assert after.salience[supported_item] > 0
+    assert after.policy_outputs[ContextVariable.ACTIVITY].items == before.policy_outputs[ContextVariable.ACTIVITY].items
+    assert after.policy_outputs[ContextVariable.ACTIVITY].signal_for(SemanticItem(supported_item)).fit > 0
 
 
 @pytest.mark.parametrize(
@@ -154,5 +169,6 @@ def test_absent_or_empty_activity_rules_classify_nothing_after_reload(tmp_path: 
     selector = selector_for(restored, {})
     for window in [WindowData(process="code.exe", title="Visual Studio Code"), WindowData(process="vlc.exe", title="YouTube")]:
         result = selector.select(Context(window=window))
-        assert result.salience["work"] == 0
-        assert result.salience["leisure"] == 0
+        activity_output = result.policy_outputs[ContextVariable.ACTIVITY]
+        assert activity_output.signal_for(SemanticItem.WORK).fit == 0
+        assert activity_output.signal_for(SemanticItem.LEISURE).fit == 0

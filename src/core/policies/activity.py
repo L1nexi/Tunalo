@@ -11,8 +11,8 @@ from configurations.runtime_models import ActivityPolicyConfig
 from core.math_utils import time_decaying_activation
 from core.models.activity_target import normalize_match_text, normalize_process_name
 from core.models.context import Context
-from core.models.selection import VARIABLE_SEMANTIC_ITEMS, ActivityDetails, ActivityEvaluation, ContextVariable, SemanticItem
-from core.policies.base import Policy
+from core.models.selection import ActivityDetails, ContextVariable, PolicyOutput, SemanticItem
+from core.policies.base import Policy, salience_to_items
 
 _MATCH_SOURCE_PRIORITY = {
     "process": 0,
@@ -67,7 +67,7 @@ class CompiledActivityMatcher:
 
 
 class ActivityPolicy(Policy):
-    config_key = "activity"
+    variable: ContextVariable = ContextVariable.ACTIVITY
     WINDOW_SIZE = 600
     UNATTENDED_IDLE_SECONDS: float = 900.0
 
@@ -77,7 +77,6 @@ class ActivityPolicy(Policy):
         Raises:
             re.error: If a configured regular expression is invalid.
         """
-        super().__init__(config)
         self.matchers: list[CompiledActivityMatcher] = []
         for declaration_order, matcher in enumerate(config.matchers):
             compiled_regex = None
@@ -101,14 +100,14 @@ class ActivityPolicy(Policy):
         self._weights = tuple(time_decaying_activation(age, scale=config.age_scale) for age in range(self.WINDOW_SIZE))
         self._denominator = math.fsum(self._weights)
 
-    def evaluate(self, context: Context) -> ActivityEvaluation:
+    def evaluate(self, context: Context) -> PolicyOutput:
         activity, details = self._classify_window(context)
         self._history.appendleft(activity)
         details.observation_counts = {observed.value: count for observed, count in Counter(self._history).items()}
-        return ActivityEvaluation(policy_id=self.config_key, salience=self._build_salience(), details=details)
+        return PolicyOutput(variable=self.variable, items=salience_to_items(self._build_salience()), details=details)
 
     def _build_salience(self) -> dict[SemanticItem, float]:
-        items = VARIABLE_SEMANTIC_ITEMS[ContextVariable.ACTIVITY]
+        items = (SemanticItem.WORK, SemanticItem.LEISURE)
         support = {item: 0.0 for item in items}
         opposition = {item: 0.0 for item in items}
         for activity, (supported_item, opposed_item) in _ACTIVITY_RELATIONS.items():

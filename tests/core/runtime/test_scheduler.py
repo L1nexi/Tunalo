@@ -20,7 +20,7 @@ from configurations.profile_store import ProfileStore
 from configurations.runtime_models import PoliciesConfig, SceneConfig, SchedulerConfig, WeatherPolicyConfig
 from core.models.association import Association
 from core.models.scheduling import FactualPlaylistStatus
-from core.models.selection import SemanticItem
+from core.models.selection import ContextVariable, SemanticItem
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.runtime.config_store import ConfigStore
@@ -135,7 +135,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
             assert first_schedule.context.weather is not None
             assert first_schedule.context.weather.last_success_at is None
             assert first_schedule.context.sun_times is not None
-            assert any(first_schedule.selection.salience[item] != 0 for item in ("dawn", "day", "sunset", "night"))
+            assert any(signal.fit != 0 for signal in first_schedule.selection.policy_outputs[ContextVariable.TIME].items.values())
             assert first_schedule.mode_evaluation.factual_playlist.status == FactualPlaylistStatus.NO_PLAYLIST
 
             second_command, release_second = commands.get(timeout=5)
@@ -259,7 +259,7 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
     original = first.context.sun_times
     assert original is not None
     original_times = (original.sunrise, original.sunset)
-    assert any(first.selection.salience[item] != 0 for item in ("dawn", "day", "sunset", "night"))
+    assert any(signal.fit != 0 for signal in first.selection.policy_outputs[ContextVariable.TIME].items.values())
 
     updated = config.model_copy(deep=True)
     updated.policies.weather.lon = 91.47

@@ -103,10 +103,6 @@ class DisturbanceConfig(BaseModel):
 class MatchingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     preference_tiers: list[list[ContextVariable]] = Field(default_factory=list)
-    positive_boundary: FinitePositive = 0.9
-    negative_boundary: FinitePositive = 0.1
-    variable_temperature: FinitePositive = 1.4
-    scene_temperature: FinitePositive = 1.5
 
 
 class SchedulerConfig(BaseModel):

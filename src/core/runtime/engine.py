@@ -7,7 +7,7 @@ from configurations.runtime_models import SchedulerConfig
 from core.models.context import ContextManager
 from core.models.scene import SceneBinding
 from core.models.scheduling import ScheduleResult
-from core.policies import POLICY_REGISTRY, Policy
+from core.policies import ActivityPolicy, Policy, SeasonPolicy, TimePolicy, WeatherPolicy
 from core.runtime.actuator import Actuator
 from core.runtime.controller import Controller
 from core.runtime.deduce_mode import deduce_mode
@@ -108,7 +108,12 @@ class Engine:
         for sensor_cls in SENSOR_REGISTRY:
             context_manager.register_sensor(sensor_cls.create(config))
 
-        policies: list[Policy] = [cls(getattr(config.policies, cls.config_key)) for cls in POLICY_REGISTRY]
+        policies: list[Policy] = [
+            ActivityPolicy(config.policies.activity),
+            TimePolicy(config.policies.time),
+            SeasonPolicy(config.policies.season),
+            WeatherPolicy(config.policies.weather),
+        ]
 
         scene_associations = {scene_id: scene.associations for scene_id, scene in config.scenes.items()}
         selector = Selector(scene_associations, policies, config.matching)

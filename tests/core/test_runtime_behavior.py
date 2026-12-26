@@ -49,10 +49,8 @@ def _controller(
 def test_controller_returns_evaluations_in_every_mode_without_advancing_success(mode: DecisionMode, expected: Action) -> None:
     clock = MutableClock(100.0)
     controller = _controller(clock, startup_delay=30, idle_threshold=20)
-    controller.notify_executed(
-        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, salience={}, reason="best_effort"))
-    )
-    selection = Selection(probabilities={"rain": 1.0}, salience={}, reason="best_effort")
+    controller.notify_executed(controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, reason="cascade")))
+    selection = Selection(probabilities={"rain": 1.0}, reason="cascade")
     clock.now = 101.0
 
     decision = controller.decide_action(mode, Context(idle=0, cpu=100, fullscreen=True), selection)
@@ -82,10 +80,8 @@ def test_controller_times_probability_change_from_the_successful_distribution(fa
     clock = MutableClock(100.0)
     controller = _controller(clock)
     previous = {"day_work": 0.5, "rain": 0.5}
-    controller.notify_executed(
-        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities=previous, salience={}, reason="best_effort"))
-    )
-    selection = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, salience={}, reason="best_effort")
+    controller.notify_executed(controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities=previous, reason="cascade")))
+    selection = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, reason="cascade")
     mode = deduce_mode(factual=factual, paused=False, manual_requested=False).mode
 
     actions = []
@@ -100,11 +96,9 @@ def test_controller_rechecks_current_distribution_after_a_blocked_tick() -> None
     clock = MutableClock(100.0)
     controller = _controller(clock, idle_threshold=20)
     previous = {"day_work": 0.5, "rain": 0.5}
-    controller.notify_executed(
-        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities=previous, salience={}, reason="best_effort"))
-    )
-    changed = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, salience={}, reason="best_effort")
-    unchanged = Selection(probabilities=previous, salience={}, reason="best_effort")
+    controller.notify_executed(controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities=previous, reason="cascade")))
+    changed = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, reason="cascade")
+    unchanged = Selection(probabilities=previous, reason="cascade")
 
     clock.now = 150.0
     blocked = controller.decide_action(DecisionMode.NORMAL, Context(idle=0), changed)
@@ -122,10 +116,8 @@ def test_controller_does_not_treat_a_tiny_new_candidate_as_an_immediate_switch()
     clock = MutableClock(100.0)
     controller = _controller(clock)
     previous = {"day_work": 1.0}
-    controller.notify_executed(
-        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities=previous, salience={}, reason="best_effort"))
-    )
-    selection = Selection(probabilities={"day_work": 0.999, "rain": 0.001}, salience={}, reason="best_effort")
+    controller.notify_executed(controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities=previous, reason="cascade")))
+    selection = Selection(probabilities={"day_work": 0.999, "rain": 0.001}, reason="cascade")
 
     actions = []
     for now in (999.0, 1000.0):
@@ -143,9 +135,9 @@ def test_controller_first_switch_needs_only_startup_grace() -> None:
     clock = MutableClock(100.0)
     controller = _controller(clock, startup_delay=5)
     clock.now = 104.0
-    before = controller.decide_action(DecisionMode.NORMAL, Context(), Selection(probabilities={"day_work": 1.0}, salience={}, reason="best_effort"))
+    before = controller.decide_action(DecisionMode.NORMAL, Context(), Selection(probabilities={"day_work": 1.0}, reason="cascade"))
     clock.now = 105.0
-    after = controller.decide_action(DecisionMode.NORMAL, Context(), Selection(probabilities={"rain": 1.0}, salience={}, reason="best_effort"))
+    after = controller.decide_action(DecisionMode.NORMAL, Context(), Selection(probabilities={"rain": 1.0}, reason="cascade"))
 
     assert [before.action, after.action] == [Action.NOOP, Action.APPLY]
 
@@ -153,15 +145,13 @@ def test_controller_first_switch_needs_only_startup_grace() -> None:
 def test_controller_never_bypasses_disturbance_checks_when_a_switch_is_due() -> None:
     clock = MutableClock(100.0)
     controller = _controller(clock, idle_threshold=20)
-    controller.notify_executed(
-        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, salience={}, reason="best_effort"))
-    )
+    controller.notify_executed(controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, reason="cascade")))
     clock.now = 3700.0
 
     decision = controller.decide_action(
         DecisionMode.NORMAL,
         Context(idle=5, cpu=90, fullscreen=True),
-        Selection(probabilities={"rain": 1.0}, salience={}, reason="best_effort"),
+        Selection(probabilities={"rain": 1.0}, reason="cascade"),
     )
 
     assert decision.action == Action.NOOP
@@ -170,14 +160,12 @@ def test_controller_never_bypasses_disturbance_checks_when_a_switch_is_due() -> 
 
 def test_controller_recovery_switches_without_normal_execution_gates() -> None:
     controller = _controller(MutableClock(100.0), startup_delay=30, idle_threshold=60)
-    controller.notify_executed(
-        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, salience={}, reason="best_effort"))
-    )
+    controller.notify_executed(controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, reason="cascade")))
     mode = deduce_mode(factual=FactualPlaylistState(status=FactualPlaylistStatus.NO_PLAYLIST), paused=False, manual_requested=False).mode
     decision = controller.decide_action(
         mode,
         Context(idle=0, cpu=100, fullscreen=True),
-        Selection(probabilities={"rain": 1.0}, salience={}, reason="best_effort"),
+        Selection(probabilities={"rain": 1.0}, reason="cascade"),
     )
 
     assert decision.action == Action.APPLY
@@ -195,7 +183,7 @@ def test_controller_prioritizes_manual_application_then_pause_over_recovery(manu
     decision = controller.decide_action(
         mode,
         Context(idle=0, cpu=100, fullscreen=True),
-        Selection(probabilities={"rain": 1.0}, salience={}, reason="best_effort"),
+        Selection(probabilities={"rain": 1.0}, reason="cascade"),
     )
 
     assert decision.action == expected
@@ -203,13 +191,11 @@ def test_controller_prioritizes_manual_application_then_pause_over_recovery(manu
 
 def test_controller_recovery_without_a_selection_does_nothing() -> None:
     controller = _controller(MutableClock(100.0))
-    controller.notify_executed(
-        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, salience={}, reason="best_effort"))
-    )
+    controller.notify_executed(controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 1.0}, reason="cascade")))
     decision = controller.decide_action(
         DecisionMode.RECOVERY,
         Context(),
-        Selection(probabilities={}, salience={}, reason="no_safe_scenes"),
+        Selection(probabilities={}, reason="no_safe_scenes"),
     )
 
     assert decision.action.value == "noop"
@@ -219,14 +205,12 @@ def test_controller_configuration_replacement_preserves_successful_distribution_
     clock = MutableClock(100.0)
     controller = _controller(clock, startup_delay=30)
     controller.notify_executed(
-        controller.decide_action(
-            DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 0.5, "rain": 0.5}, salience={}, reason="best_effort")
-        )
+        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 0.5, "rain": 0.5}, reason="cascade"))
     )
     clock.now = 105.0
     replacement = _controller(clock, startup_delay=100)
     replacement.import_state(controller.export_state())
-    selection = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, salience={}, reason="best_effort")
+    selection = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, reason="cascade")
 
     actions = []
     for now in (130.0, 131.0):
@@ -260,11 +244,9 @@ def test_controller_keeps_the_same_switch_time_when_only_same_variable_alternati
         clock=clock,
     )
     controller.notify_executed(
-        controller.decide_action(
-            DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 0.5, "rain": 0.5}, salience={}, reason="best_effort")
-        )
+        controller.decide_action(DecisionMode.MANUAL, Context(), Selection(probabilities={"day_work": 0.5, "rain": 0.5}, reason="cascade"))
     )
-    changed = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, salience={}, reason="best_effort")
+    changed = Selection(probabilities={"day_work": 0.125, "rain": 0.875}, reason="cascade")
 
     actions = []
     for now in (130.0, 131.0):

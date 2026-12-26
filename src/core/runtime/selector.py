@@ -1,89 +1,115 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from configurations.runtime_models import MatchingConfig
-from core.math_utils import softmax
 from core.models.association import Association
 from core.models.context import Context
-from core.models.selection import SEMANTIC_ITEMS, VARIABLE_SEMANTIC_ITEMS, Salience, Selection, SemanticItem
+from core.models.selection import ContextVariable, PolicyOutput, Selection, SemanticItem
 from core.policies.base import Policy
 
 
-def salience_to_scene_scores[SceneKey: str](
-    salience: Mapping[SemanticItem, float], associations: Mapping[SceneKey, Association]
-) -> dict[SceneKey, float]:
-    scores = {}
-    for scene_id, association in associations.items():
-        values = [max(salience[item] for item in items) for items in association.values()]
-        scores[scene_id] = math.fsum(values) / math.sqrt(len(association))
-    return scores
-
-
 def calculate_distribution[SceneKey: str](
-    salience: Salience,
+    outputs: Sequence[PolicyOutput],
     associations: Mapping[SceneKey, Association],
-    config: MatchingConfig,
+    preference_tiers: Sequence[Sequence[ContextVariable]] = (),
 ) -> Selection[SceneKey]:
-    """Calculate the full distribution from validated semantic and matching inputs.
+    outputs_by_var = {output.variable: output for output in outputs}
 
-    This is independent of the Selector class so that it is pure functional and testable in isolation.
-    """
-    s = salience.root
-    # positive 为满足正向阈值的语义项集合
-    positive = {item for item, value in s.items() if value >= config.positive_boundary}
-    # negative 为满足负向阈值的语义项集合
-    negative = {item for item, value in s.items() if value <= -config.negative_boundary}
-    # excluded 为被负向阈值排除的场景字典
-    excluded = {}
-    for scene_id, association in associations.items():
-        excluded_items = frozenset(item for alternatives in association.values() if alternatives <= negative for item in alternatives)
-        if excluded_items:
-            excluded[scene_id] = excluded_items
-    # safe 为排除了 excluded 的场景字典
-    safe = {scene_id: association for scene_id, association in associations.items() if scene_id not in excluded}
+    def item_fit(var: ContextVariable, item: SemanticItem) -> float:
+        output = outputs_by_var.get(var)
+        return output.signal_for(item).fit if output is not None else 0.0
+
+    def item_allow(var: ContextVariable, item: SemanticItem) -> float:
+        return 1.0 + min(0.0, item_fit(var, item))
+
+    def scene_var_fit(assoc: Association, var: ContextVariable) -> float:
+        return max((max(0.0, item_fit(var, item)) for item in assoc[var]), default=0.0)
+
+    def scene_var_claim(assoc: Association, var: ContextVariable) -> float:
+        output = outputs_by_var.get(var)
+        if output is None:
+            return 0.0
+        return max((output.signal_for(item).claim for item in assoc[var]), default=0.0)
+
+    scene_compat: dict[SceneKey, float] = {}
+    excluded_scenes: dict[SceneKey, frozenset[SemanticItem]] = {}
+    for scene_id, assoc in associations.items():
+        group_allows = {var: max(item_allow(var, item) for item in alts) for var, alts in assoc.items()}
+        compat = math.prod(group_allows.values())
+        scene_compat[scene_id] = compat
+        if compat == 0.0:
+            excluded_scenes[scene_id] = frozenset(item for var, alts in assoc.items() if group_allows[var] == 0.0 for item in alts)
+
+    safe = {scene_id: assoc for scene_id, assoc in associations.items() if scene_compat[scene_id] > 0.0}
     if not safe:
-        return Selection(probabilities={}, salience=s, reason="no_safe_scenes", excluded_scenes=excluded)
+        return Selection(
+            probabilities={},
+            policy_outputs=outputs_by_var,
+            reason="no_safe_scenes",
+            excluded_scenes=excluded_scenes,
+            scene_compat=scene_compat,
+        )
 
-    # candidates 为逐变量的可行场景字典，满足正向阈值与反向阈值
-    candidates = {
-        variable: {scene_id: association for scene_id, association in safe.items() if variable in association and association[variable] & positive}
-        for variable in VARIABLE_SEMANTIC_ITEMS
-    }
+    active_candidates: dict[ContextVariable, dict[SceneKey, Association]] = {}
+    effective_claim: dict[ContextVariable, float] = {}
+    for var in ContextVariable:
+        candidates = {scene_id: assoc for scene_id, assoc in safe.items() if var in assoc and scene_var_fit(assoc, var) > 0.0}
+        active_candidates[var] = candidates
+        effective_claim[var] = max((scene_var_claim(assoc, var) * scene_compat[scene_id] for scene_id, assoc in candidates.items()), default=0.0)
 
-    selected_tier = None
-    for index, tier in enumerate(config.preference_tiers):
-        effective = [variable for variable in tier if candidates[variable]]
-        if effective:
-            selected_tier = index
-            break
-    else:
-        # 显示偏好穷尽仍无候选，放宽正向阈值要求进行尽力选择
-        candidates = {
-            variable: {scene_id: association for scene_id, association in safe.items() if variable in association}
-            for variable in VARIABLE_SEMANTIC_ITEMS
-        }
-        effective = [variable for variable in VARIABLE_SEMANTIC_ITEMS if candidates[variable]]
+    tiers: list[list[ContextVariable]] = [list(tier) for tier in preference_tiers]
+    listed = {var for tier in tiers for var in tier}
+    unlisted = [var for var in ContextVariable if var not in listed]
+    if unlisted:
+        tiers.append(unlisted)
 
-    strengths = {variable: max(max(s[item], 0.0) for item in VARIABLE_SEMANTIC_ITEMS[variable]) for variable in effective}
-    # Softmax on effective sources proportionally renormalizes away empty sources.
-    budgets = softmax(strengths, config.variable_temperature)
-    scores = salience_to_scene_scores(s, safe)
+    remaining = 1.0
+    raw_budgets: dict[ContextVariable, float] = {}
+    for tier in tiers:
+        active_vars = [var for var in tier if effective_claim[var] > 0.0]
+        if not active_vars:
+            continue
+        tier_claim = 1.0 - math.prod(1.0 - effective_claim[var] for var in active_vars)
+        take = remaining * tier_claim
+        remaining -= take
+        claim_sum = math.fsum(effective_claim[var] for var in active_vars)
+        for var in active_vars:
+            raw_budgets[var] = take * (effective_claim[var] / claim_sum)
+
+    total_raw = math.fsum(raw_budgets.values())
     probabilities = {scene_id: 0.0 for scene_id in associations}
-    for variable in effective:
-        conditional = softmax({scene_id: scores[scene_id] for scene_id in candidates[variable]}, config.scene_temperature)
-        for scene_id, probability in conditional.items():
-            probabilities[scene_id] += budgets[variable] * probability
+    if total_raw > 0.0:
+        reason = "cascade"
+        budgets = {var: share / total_raw for var, share in raw_budgets.items()}
+        for var, budget in budgets.items():
+            weights: dict[SceneKey, float] = {}
+            for scene_id, assoc in active_candidates[var].items():
+                fv = scene_var_fit(assoc, var)
+                f_sum = math.fsum(scene_var_fit(assoc, other) for other in assoc)
+                weights[scene_id] = scene_compat[scene_id] * fv * (f_sum * f_sum) / len(assoc)
+            w_total = math.fsum(weights.values())
+            for scene_id, weight in weights.items():
+                probabilities[scene_id] += budget * (weight / w_total)
+    else:
+        reason = "fallback"
+        safe_vars = [var for var in ContextVariable if any(var in assoc for assoc in safe.values())]
+        budgets = {var: 1.0 / len(safe_vars) for var in safe_vars}
+        for var, budget in budgets.items():
+            candidates = [scene_id for scene_id, assoc in safe.items() if var in assoc]
+            compat_total = math.fsum(scene_compat[scene_id] for scene_id in candidates)
+            for scene_id in candidates:
+                probabilities[scene_id] += budget * (scene_compat[scene_id] / compat_total)
+
     return Selection(
         probabilities=probabilities,
-        salience=s,
-        reason="preference" if selected_tier is not None else "best_effort",
-        selected_tier=selected_tier,
-        sources=effective,
+        policy_outputs=outputs_by_var,
+        reason=reason,
         variable_budgets=budgets,
-        excluded_scenes=excluded,
+        excluded_scenes=excluded_scenes,
+        scene_compat=scene_compat,
     )
 
 
@@ -94,19 +120,12 @@ class Selector:
         self.config = config
 
     def select(self, context: Context) -> Selection:
-        evaluations = [policy.evaluate(context) for policy in self.policies]
-        values = {item: 0.0 for item in SEMANTIC_ITEMS}
-        for evaluation in evaluations:
-            values.update(evaluation.salience)
-        # Policy outputs are trusted and already cover the fixed vocabulary.
-        # External tuning inputs use Salience validation at their own boundary.
-        result = calculate_distribution(Salience.model_construct(root=values), self.associations, self.config)
-        result.policy_evaluations = evaluations
-        return result
+        outputs = [policy.evaluate(context) for policy in self.policies]
+        return calculate_distribution(outputs, self.associations, self.config.preference_tiers)
 
     def export_state(self) -> dict[str, dict[str, Any]]:
-        return {policy.config_key: policy.export_state() for policy in self.policies}
+        return {policy.variable.value: policy.export_state() for policy in self.policies}
 
     def import_state(self, state: dict[str, dict[str, Any]]) -> None:
         for policy in self.policies:
-            policy.import_state(state[policy.config_key])
+            policy.import_state(state[policy.variable.value])

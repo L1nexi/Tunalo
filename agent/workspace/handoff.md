@@ -1,28 +1,44 @@
 # 工作交接
 
-更新时间：2026-12-26。分支：`dev`。阶段一已提交（`ca83a55`）；阶段二（可观测性 v2 与 `AppSession`）已实现，改动保留在工作区待审阅。
+更新时间：2026-12-27。分支：`dev`，基线提交：`a20cf29`。
 
 ## 当前任务
 
-基于 v0.14.0 双机约 10.5 天实测数据完成的两阶段改进：
+基于 v0.14.0 双机约 10.5 天实测数据完成匹配模型评估与 v2 架构定案，按 [SELECTION_MODEL_V2_SPEC.md](../../docs/SELECTION_MODEL_V2_SPEC.md) 分阶段实施。
 
-- **阶段一（已提交 `ca83a55`）**：校准全部雨／雪降水显著度标尺、为活动感知新增非全屏 15 分钟离座自然衰减、将 `factual_playlist` 收口为去重排序的 `playlists` 并补充 `layout` 与 `display_count`。
-- **阶段二（工作区待审阅）**：抽取 `app/session.py:AppSession` 统一接线 `session_id`；`ProfileManager` 缓存已编译 `SchedulerConfig` 并提供 `get_config()`；新增独立观察者 `core/state/deferral.py:DeferralTracker` 记录防打扰推迟汇总与 RLE 游程；`TrayIcon` 注册 `WM_QUERYENDSESSION`/`WM_ENDSESSION` 响应关机并写出带 `reason` 的 `stop` 事件，`WEExecutor` 将关机中止码降级为警告；精简并消歧 Schedule History（紧凑 JSON、顶层 `config` 含 `season.peaks` 与 `scenes`、`active_scenes_before`/`after`、容量扩至 `7200` 轮、导出后弹窗提醒隐私）；`profile_updated` 补 `tick_id` 与工作／休闲规则数；`Tunalo.Actions` 日志仅输出正概率与可读场景名。
+### 已完成范围
 
-## 改动入口
+- 前序三阶段已提交并入 `dev`：`ca83a55`、`cb44c86`、`a20cf29`（[ADR-0007](../../docs/adr/0007-config-read-write-separation-and-scheduler-consumption.md)）。
+- 架构决策与活跃规格：
+  - [ADR-0008](../../docs/adr/0008-policy-signal-seam-and-soft-cascade-selection.md) 及 [ADR-0003](../../docs/adr/0003-scene-probability-budgets-and-preference-cascade.md)、[ADR-0004](../../docs/adr/0004-context-salience-and-observation-boundaries.md)、[docs/index.md](../../docs/index.md) 状态更新；
+  - [SELECTION_MODEL_V2_SPEC.md](../../docs/SELECTION_MODEL_V2_SPEC.md)。
+- **阶段 A（Seam 与 Selector）已实现并验证**：
+  - `src/core/models/selection.py`：新增 `ItemSignal`、`PolicyDetails` 联合类型、扁平 `PolicyOutput(variable, items, details=None)` 与 `Selection(probabilities, policy_outputs, reason, variable_budgets, excluded_scenes, scene_compat)`；保留 `VARIABLE_SEMANTIC_ITEMS`（待 `Association` 后续重构），移除 `SEMANTIC_ITEMS`、`Salience`、`*Evaluation` 及内部防御性 `__post_init__` / `__deepcopy__` 与冗余 docstring。
+  - `src/core/models/association.py`：保持原有分组与校验逻辑，仅添加 `# TODO` 标记后续重构 `Association` 及其对 `VARIABLE_SEMANTIC_ITEMS` 的依赖。
+  - `src/configurations/runtime_models.py`：`MatchingConfig` 精简为仅保留 `preference_tiers`。
+  - `src/core/policies/`：将 `Policy` 改为带默认 `export_state` / `import_state` 的 `Protocol`（`variable`、`evaluate`、`export_state`、`import_state`），移除 `ABC`、无用的 `self.config`、类级 `config_key` 与 `POLICY_REGISTRY`；四个 Policy 显式继承 `Policy`，无状态 Policy 直接复用默认状态方法；新增过渡期辅助函数 `salience_to_items`，四个 Policy 仅做最小机械桥接（内部领域算法留待阶段 B）。
+  - `src/core/runtime/config_store.py`：`ConfigStore` 改为显式继承 `ConfigReader`。
+  - `src/core/runtime/selector.py`：实现零超参 `calculate_distribution(outputs: Sequence[PolicyOutput], ...)`（移除 `_normalize_outputs` 内部防御校验，按 `ContextVariable` 遍历，信任内部 Policy 输出）；状态键改为 `policy.variable.value`；`engine.py` 改为显式构造四个 Policy 实例。
+  - `src/core/state/action_events.py` 与 `src/ui/schedule_history.py`：输出 `signals` 与 `suppressed_scenes`，移除 `selected_tier` / `sources`，按 `ContextVariable` 取回强类型 `PolicyDetails`。
+  - `tests/core/test_selection_model.py` 按规格第 5 节全部不变量重写，并移除内部防御校验测试（`_ITEM_VAR` 由 `VARIABLE_SEMANTIC_ITEMS` 推导）；相关单测已同步适配。
 
-- 会话与入口：[session.py](../../src/app/session.py)、[main.py](../../src/app/main.py)、[event_logger.py](../../src/app/event_logger.py)
-- 配置缓存与摘要：[config_store.py](../../src/core/runtime/config_store.py)、[runtime_models.py](../../src/configurations/runtime_models.py)、[profile.py](../../src/configurations/profile.py)、[scene.py](../../src/core/models/scene.py)
-- 停机与执行：[scheduler.py](../../src/core/runtime/scheduler.py)、[executor.py](../../src/core/runtime/executor.py)、[tray.py](../../src/ui/tray.py)、[i18n.py](../../src/ui/i18n.py)
-- 推迟与记录：[deferral.py](../../src/core/state/deferral.py)、[action_events.py](../../src/core/state/action_events.py)、[schedule_history.py (state)](../../src/core/state/schedule_history.py)、[schedule_history.py (ui)](../../src/ui/schedule_history.py)
-- 决策记录：[ADR-0004](../../docs/adr/0004-context-salience-and-observation-boundaries.md)、[ADR-0005](../../docs/adr/0005-distribution-driven-execution-and-control-boundaries.md)
+### 仍在推进的工作
 
-## 测试与验证
+1. **阶段 B**：逐个确认并实现 `SeasonPolicy`、`TimePolicy`、`WeatherPolicy`、`ActivityPolicy` 的领域逻辑，同时移除过渡期 `salience_to_items`。
+2. **阶段 C**：适配 `tools/tuning/`（含 `tests/tools/test_tuning.py`），沉淀真实日志离线回放验证入口，跑通双机两周真实日志对比核验后更新 `CONTEXT.md`、`AGENTS.md`、`CHANGELOG.md` 并归档规格。
 
-本轮结果见本会话最后一次 `pytest` / `ruff` 执行输出。未在真实 Windows 注销／关机与 Wallpaper Engine 多屏环境下实机触发 `WM_ENDSESSION` 与弹窗。
+## 本轮验证
 
-## 后续事项
+- `.\.venv\Scripts\python.exe -m pytest -q`：`411 passed, 14 deselected`（`tuning` 标记按 `pytest.ini` 默认跳过，待阶段 C 适配）。
+- `.\.venv\Scripts\python.exe -m ruff check src tests`：`All checks passed!`
+- `.\.venv\Scripts\python.exe -m ruff format --check src tests`：`107 files already formatted`
 
-- 审阅并提交阶段二改动。
-- 视后续观察决定是否推进「多显示器支持」专项调研。
+## 未决问题（实施阶段 B/C 敲定）
 
+1. **各 Policy 内部模型与参数**：`ActivityPolicy` 离座衰减起点（沿用 `900s` 还是提前）、`WeatherPolicy` 钝化曲线及是否跨重启持久化到 `state.json`、各维度认领上限，均在阶段 B 逐个确认。
+2. **Event Log 结构标注**：`salience → signals` 演进时是否在 Event Log 中显式标注 schema 版本以便区分新旧日志？
+
+## 下一步
+
+- 审阅阶段 A 改动；
+- 逐个确认并启动阶段 B（建议从 `SeasonPolicy` / `TimePolicy` 开始，再进入 `WeatherPolicy` 与 `ActivityPolicy`）。

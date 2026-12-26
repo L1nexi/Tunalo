@@ -1,21 +1,27 @@
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from typing import Any, ClassVar
+from collections.abc import Mapping
+from typing import Any, Protocol
 
-from configurations.runtime_models import BasePolicyConfig
 from core.models.context import Context
-from core.models.selection import PolicyEvaluation
+from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, SemanticItem
 
 
-class Policy(ABC):
-    config_key: ClassVar[str]
+def salience_to_items(raw: Mapping[SemanticItem, float]) -> dict[SemanticItem, ItemSignal]:
+    items: dict[SemanticItem, ItemSignal] = {}
+    for item, value in raw.items():
+        if value > 0.0:
+            clamped = min(1.0, value)
+            items[item] = ItemSignal(fit=clamped, claim=clamped)
+        elif value < 0.0:
+            items[item] = ItemSignal(fit=max(-1.0, value), claim=0.0)
+    return items
 
-    def __init__(self, config: BasePolicyConfig) -> None:
-        self.config = config
 
-    @abstractmethod
-    def evaluate(self, context: Context) -> PolicyEvaluation: ...
+class Policy(Protocol):
+    variable: ContextVariable
+
+    def evaluate(self, context: Context) -> PolicyOutput: ...
 
     def export_state(self) -> dict[str, Any]:
         return {}

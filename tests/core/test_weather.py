@@ -209,10 +209,15 @@ def test_failed_weather_refresh_keeps_cached_semantic_evidence(monkeypatch: pyte
     clock[0] = 1010.0
     respond_weather(weather_requests, RainResponse())
     cached = sensor.collect()
-    assert WeatherPolicy(_config()).evaluate(Context(weather=cached)).salience["rain"] == 4
+    from core.models.selection import ItemSignal, SemanticItem
+
+    assert WeatherPolicy(_config()).evaluate(Context(weather=cached)).signal_for(SemanticItem.RAIN) == ItemSignal(fit=1.0, claim=1.0)
 
     clock[0] = 10000.0
     assert sensor.collect() == cached
     respond_weather(weather_requests, requests.Timeout("fixture timeout"))
     current = sensor.collect()
-    assert (current.last_success_at, WeatherPolicy(_config()).evaluate(Context(weather=current)).salience["rain"]) == (1010.0, 4)
+    assert (current.last_success_at, WeatherPolicy(_config()).evaluate(Context(weather=current)).signal_for(SemanticItem.RAIN)) == (
+        1010.0,
+        ItemSignal(fit=1.0, claim=1.0),
+    )

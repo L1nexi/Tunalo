@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from core.models.scheduling import (
     FactualPlaylistStatus,
     TimingEvaluation,
 )
-from core.models.selection import ActivityEvaluation, TimeEvaluation, WeatherEvaluation
+from core.models.selection import ActivityDetails, ContextVariable, PolicyOutput, TimeDetails, WeatherDetails
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.runtime.config_store import ConfigReader
@@ -40,12 +41,21 @@ def _playlist_or_none(playlist: str | None) -> str | None:
     return playlist
 
 
-def _rounded_ranking(values: dict[str, float]) -> dict[str, float]:
-    return {item: _round_float(value) for item, value in sorted(values.items(), key=lambda item: (-item[1], item[0]))}
-
-
 def _positive_ranking(values: dict[str, float]) -> dict[str, float]:
     return {item: _round_float(value) for item, value in sorted(values.items(), key=lambda item: (-item[1], item[0])) if value > 0}
+
+
+def _format_signals(policy_outputs: Mapping[ContextVariable, PolicyOutput]) -> dict[str, dict[str, ItemSignalDto]]:
+    formatted: dict[str, dict[str, ItemSignalDto]] = {}
+    for variable, output in policy_outputs.items():
+        items = {
+            item.value: ItemSignalDto(fit=round(float(signal.fit), 4), claim=round(float(signal.claim), 4))
+            for item, signal in output.items.items()
+            if signal.fit != 0.0 or signal.claim != 0.0
+        }
+        if items:
+            formatted[variable.value] = items
+    return formatted
 
 
 class ExportDto(BaseModel):
@@ -125,12 +135,16 @@ class ActionDecisionDto(ExportDto):
     selected_scene: str | None
 
 
+class ItemSignalDto(ExportDto):
+    fit: float
+    claim: float
+
+
 class SelectionExplanationDto(ExportDto):
     reason: str
-    selected_tier: int | None
-    sources: list[str]
     variable_budgets: dict[str, float]
     excluded_scenes: dict[str, list[str]]
+    suppressed_scenes: dict[str, float]
 
 
 class SenseSnapshotDto(ExportDto):
@@ -144,7 +158,7 @@ class SenseSnapshotDto(ExportDto):
 
 
 class ThinkSnapshotDto(ExportDto):
-    salience: dict[str, float]
+    signals: dict[str, dict[str, ItemSignalDto]]
     activity: ActivityDetailsDto | None
     time: TimeSnapshotDto | None
     selection: SelectionExplanationDto
@@ -243,10 +257,13 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
     selection = schedule.selection
     decision = schedule.decision
     action = schedule.action
-    activity_eval = next((policy for policy in selection.policy_evaluations if isinstance(policy, ActivityEvaluation)), None)
-    time_eval = next((policy for policy in selection.policy_evaluations if isinstance(policy, TimeEvaluation)), None)
-    weather_eval = next((policy for policy in selection.policy_evaluations if isinstance(policy, WeatherEvaluation)), None)
-    mapped = weather_eval.details.mapped if weather_eval is not None else False
+    activity_output = selection.policy_outputs.get(ContextVariable.ACTIVITY)
+    time_output = selection.policy_outputs.get(ContextVariable.TIME)
+    weather_output = selection.policy_outputs.get(ContextVariable.WEATHER)
+    activity_details = activity_output.details if activity_output is not None and isinstance(activity_output.details, ActivityDetails) else None
+    time_details = time_output.details if time_output is not None and isinstance(time_output.details, TimeDetails) else None
+    weather_details = weather_output.details if weather_output is not None and isinstance(weather_output.details, WeatherDetails) else None
+    mapped = weather_details.mapped if weather_details is not None else False
 
     return TickSnapshotDto(
         tick_id=trace.tick_id,
@@ -266,33 +283,32 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             clock=_clock_snapshot(context.time),
         ),
         think=ThinkSnapshotDto(
-            salience=_rounded_ranking(selection.salience),
+            signals=_format_signals(selection.policy_outputs),
             activity=(
                 ActivityDetailsDto(
-                    match_source=activity_eval.details.match_source,
-                    matched_rule=activity_eval.details.matched_rule,
-                    matched_tag=activity_eval.details.matched_tag,
-                    observation_counts=activity_eval.details.observation_counts,
+                    match_source=activity_details.match_source,
+                    matched_rule=activity_details.matched_rule,
+                    matched_tag=activity_details.matched_tag,
+                    observation_counts=activity_details.observation_counts,
                 )
-                if activity_eval is not None
+                if activity_details is not None
                 else None
             ),
             time=(
                 TimeSnapshotDto(
-                    hour=_round_float(time_eval.details.hour),
-                    virtual_hour=_round_float(time_eval.details.virtual_hour),
-                    day_start_hour=_round_float(time_eval.details.day_start_hour),
-                    night_start_hour=_round_float(time_eval.details.night_start_hour),
+                    hour=_round_float(time_details.hour),
+                    virtual_hour=_round_float(time_details.virtual_hour),
+                    day_start_hour=_round_float(time_details.day_start_hour),
+                    night_start_hour=_round_float(time_details.night_start_hour),
                 )
-                if time_eval is not None
+                if time_details is not None
                 else None
             ),
             selection=SelectionExplanationDto(
                 reason=selection.reason,
-                selected_tier=selection.selected_tier,
-                sources=selection.sources,
                 variable_budgets={variable: _round_float(budget) for variable, budget in selection.variable_budgets.items()},
                 excluded_scenes={scene_id: sorted(items) for scene_id, items in selection.excluded_scenes.items()},
+                suppressed_scenes={scene_id: _round_float(compat) for scene_id, compat in selection.scene_compat.items() if 0.0 < compat < 1.0},
             ),
             timing=_timing_evaluation(decision.timing),
             disturbance=_disturbance_evaluation(decision.disturbance),

@@ -1,10 +1,12 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-11
-updated: 2026-10-20
+updated: 2026-12-26
 ---
 
 # ADR-0003：按偏好级联分配变量预算，再由场景承接概率
+
+> 2026-12-26 状态更新：本决策的硬级联、全局正负阈值、方向投影与 softmax 分配已被 [ADR-0008](0008-policy-signal-seam-and-soft-cascade-selection.md) 取代（待实施；实施完成前当前运行代码仍沿用本文实现）。变量预算独立于场景数与按偏好分层的基本思想由 ADR-0008 承接演进。
 
 ## 背景
 

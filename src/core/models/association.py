@@ -11,6 +11,7 @@ from pydantic_core import core_schema
 from core.models.selection import VARIABLE_SEMANTIC_ITEMS, ContextVariable, SemanticItem
 
 
+# TODO: Redesign Association and its reliance on VARIABLE_SEMANTIC_ITEMS.
 @dataclass(frozen=True, eq=False)
 class Association(Mapping[ContextVariable, frozenset[SemanticItem]]):
     _groups: Mapping[ContextVariable, frozenset[SemanticItem]]

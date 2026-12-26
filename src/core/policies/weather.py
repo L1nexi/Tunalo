@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from configurations.runtime_models import WeatherPolicyConfig
 from core.models.context import Context
-from core.models.selection import SemanticItem, WeatherDetails, WeatherEvaluation
+from core.models.selection import ContextVariable, PolicyOutput, SemanticItem, WeatherDetails
 from core.models.weather import WeatherType
-from core.policies.base import Policy
+from core.policies.base import Policy, salience_to_items
 
 _WEAK_OPPOSITION = 0.25
 
@@ -64,18 +64,18 @@ _TYPE_SALIENCE: dict[WeatherType, dict[SemanticItem, float]] = {
 
 
 class WeatherPolicy(Policy):
-    config_key = "weather"
+    variable: ContextVariable = ContextVariable.WEATHER
 
     def __init__(self, config: WeatherPolicyConfig) -> None:
-        super().__init__(config)
+        pass
 
-    def evaluate(self, context: Context) -> WeatherEvaluation:
+    def evaluate(self, context: Context) -> PolicyOutput:
         weather = context.weather
         weather_type = weather.type if weather is not None else None
         values = _TYPE_SALIENCE.get(weather_type) if weather_type is not None else None
-        return WeatherEvaluation(
-            policy_id=self.config_key,
-            salience=values.copy() if values is not None else _weather_salience(),
+        return PolicyOutput(
+            variable=self.variable,
+            items=salience_to_items(values) if values is not None else {},
             details=WeatherDetails(
                 weather_type=weather_type,
                 available=weather_type is not None,

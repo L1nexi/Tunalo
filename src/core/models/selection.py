@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Self
-
-from pydantic import FiniteFloat, RootModel, model_validator
+from typing import Literal
 
 from core.models.scene import Scenes
 from core.models.weather import WeatherType
@@ -40,16 +39,6 @@ VARIABLE_SEMANTIC_ITEMS: dict[ContextVariable, tuple[SemanticItem, ...]] = {
     ContextVariable.WEATHER: (SemanticItem.CLEAR, SemanticItem.CLOUDY, SemanticItem.RAIN, SemanticItem.SNOW),
     ContextVariable.ACTIVITY: (SemanticItem.WORK, SemanticItem.LEISURE),
 }
-SEMANTIC_ITEMS: tuple[SemanticItem, ...] = tuple(item for items in VARIABLE_SEMANTIC_ITEMS.values() for item in items)
-
-
-class Salience(RootModel[dict[SemanticItem, FiniteFloat]]):
-    """Validated model input; omitted semantic items have neutral evidence."""
-
-    @model_validator(mode="after")
-    def complete_vocabulary(self) -> Self:
-        self.root = {item: self.root.get(item, 0.0) for item in SEMANTIC_ITEMS}
-        return self
 
 
 @dataclass
@@ -84,45 +73,33 @@ class WeatherDetails:
     mapped: bool = False
 
 
-@dataclass
-class BaseEvaluation:
-    policy_id: str
-    salience: dict[SemanticItem, float]
+type PolicyDetails = ActivityDetails | TimeDetails | SeasonDetails | WeatherDetails
 
 
-@dataclass
-class ActivityEvaluation(BaseEvaluation):
-    details: ActivityDetails = field(default_factory=ActivityDetails)
+@dataclass(frozen=True)
+class ItemSignal:
+    fit: float = 0.0
+    claim: float = 0.0
 
 
-@dataclass
-class TimeEvaluation(BaseEvaluation):
-    details: TimeDetails = field(default_factory=TimeDetails)
+@dataclass(frozen=True)
+class PolicyOutput:
+    variable: ContextVariable
+    items: Mapping[SemanticItem, ItemSignal] = field(default_factory=dict)
+    details: PolicyDetails | None = None
 
-
-@dataclass
-class SeasonEvaluation(BaseEvaluation):
-    details: SeasonDetails = field(default_factory=SeasonDetails)
-
-
-@dataclass
-class WeatherEvaluation(BaseEvaluation):
-    details: WeatherDetails = field(default_factory=WeatherDetails)
-
-
-type PolicyEvaluation = ActivityEvaluation | TimeEvaluation | SeasonEvaluation | WeatherEvaluation
+    def signal_for(self, item: SemanticItem) -> ItemSignal:
+        return self.items.get(item, ItemSignal())
 
 
 @dataclass
 class Selection[SceneKey: str = str]:
     probabilities: dict[SceneKey, float]
-    salience: dict[SemanticItem, float]
-    reason: Literal["preference", "best_effort", "no_safe_scenes"]
-    selected_tier: int | None = None
-    sources: list[ContextVariable] = field(default_factory=list)
+    policy_outputs: dict[ContextVariable, PolicyOutput] = field(default_factory=dict)
+    reason: Literal["cascade", "fallback", "no_safe_scenes"] = "cascade"
     variable_budgets: dict[ContextVariable, float] = field(default_factory=dict)
     excluded_scenes: dict[SceneKey, frozenset[SemanticItem]] = field(default_factory=dict)
-    policy_evaluations: list[PolicyEvaluation] = field(default_factory=list)
+    scene_compat: dict[SceneKey, float] = field(default_factory=dict)
 
     @property
     def scenes(self: Selection[str]) -> Scenes:

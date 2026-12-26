@@ -6,17 +6,16 @@ import time
 from configurations.runtime_models import TimePolicyConfig
 from core.math_utils import mirrored_phase, periodic_salience
 from core.models.context import Context
-from core.models.selection import VARIABLE_SEMANTIC_ITEMS, ContextVariable, TimeDetails, TimeEvaluation
-from core.policies.base import Policy
+from core.models.selection import ContextVariable, PolicyOutput, SemanticItem, TimeDetails
+from core.policies.base import Policy, salience_to_items
 
 logger = logging.getLogger("Tunalo.Policy")
 
 
 class TimePolicy(Policy):
-    config_key = "time"
+    variable: ContextVariable = ContextVariable.TIME
 
     def __init__(self, config: TimePolicyConfig) -> None:
-        super().__init__(config)
         self._peaks: dict[str, float] = {}
         self._activation_alpha = config.activation_alpha
 
@@ -31,7 +30,7 @@ class TimePolicy(Policy):
             "night": (ns + night_span / 2) % 24,
         }
 
-    _TAG_ORDER = VARIABLE_SEMANTIC_ITEMS[ContextVariable.TIME]
+    _TAG_ORDER = (SemanticItem.DAWN, SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.NIGHT)
     _VIRTUAL_PEAKS = [0.0, 6.0, 12.0, 18.0]
 
     @staticmethod
@@ -70,13 +69,13 @@ class TimePolicy(Policy):
         self._recompute_peaks(ds, ns)
         logger.debug("TimePolicy peaks updated: day_start=%.2f night_start=%.2f", ds, ns)
 
-    def evaluate(self, context: Context) -> TimeEvaluation:
+    def evaluate(self, context: Context) -> PolicyOutput:
         self._update_from_context(context)
         current_time = context.time
         hour = current_time.tm_hour + current_time.tm_min / 60.0
 
         if not self._peaks:
-            return TimeEvaluation(policy_id=self.config_key, salience={item: 0.0 for item in self._TAG_ORDER}, details=TimeDetails(hour=hour))
+            return PolicyOutput(variable=self.variable, items={}, details=TimeDetails(hour=hour))
 
         t_virtual = self._warp_time(hour, self._peaks)
         details = TimeDetails(
@@ -90,4 +89,4 @@ class TimePolicy(Policy):
         salience = {
             item: periodic_salience(t_virtual, peak, 24, alpha=self._activation_alpha) for item, peak in zip(self._TAG_ORDER, self._VIRTUAL_PEAKS)
         }
-        return TimeEvaluation(policy_id=self.config_key, salience=salience, details=details)
+        return PolicyOutput(variable=self.variable, items=salience_to_items(salience), details=details)

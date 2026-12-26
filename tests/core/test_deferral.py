@@ -38,7 +38,7 @@ def _trace(
         pause_until=0.0,
         schedule=ScheduleResult(
             context=Context(),
-            selection=Selection(probabilities={"focus": 1.0} if has_target else {}, salience={}, reason="preference"),
+            selection=Selection(probabilities={"focus": 1.0} if has_target else {}, reason="cascade"),
             mode_evaluation=ModeEvaluation(mode=mode),
             decision=Decision(
                 action=action,

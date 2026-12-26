@@ -24,7 +24,7 @@ from core.models.trace import TickTrace
 def schedule_at(last_success_at: float | None, source: str, *, paused: bool = False) -> ScheduleResult:
     return ScheduleResult(
         context=Context(weather=WeatherData(last_success_at=last_success_at, source_fingerprint=source)),
-        selection=Selection(probabilities={}, salience={}, reason="no_safe_scenes"),
+        selection=Selection(probabilities={}, reason="no_safe_scenes"),
         mode_evaluation=ModeEvaluation(mode=DecisionMode.PAUSE if paused else DecisionMode.NORMAL),
         decision=Decision(
             action=Action.NOOP,

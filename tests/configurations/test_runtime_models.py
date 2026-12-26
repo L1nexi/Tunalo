@@ -38,10 +38,6 @@ def test_diagnostic_summary_describes_the_parameters_a_tick_depends_on() -> None
         },
         "matching": {
             "preference_tiers": [["weather"], ["activity", "time"]],
-            "positive_boundary": 0.9,
-            "negative_boundary": 0.1,
-            "variable_temperature": 1.4,
-            "scene_temperature": 1.5,
         },
         "timing": {"startup_delay": 30.0, "cycle_interval": 1200.0},
         "disturbance": {"idle_threshold": 45.0, "cpu_threshold": 85.0, "cpu_sample_window": 10, "pause_on_fullscreen": True},
