@@ -59,6 +59,7 @@ class Scheduler:
         self.engine = Engine.from_config(snapshot.config)
         self._applied_revision = snapshot.revision
         self.state.restore_persisted_state()
+        self.engine.restore_persisted_state()
 
         logger.info("Scheduler initialized successfully.")
         self.initialized = True
@@ -85,6 +86,7 @@ class Scheduler:
         if self.thread:
             self.thread.join(timeout=timeout)
         self.state.save()
+        self.engine.save_persisted_state()
         self.event_logger.write(EventType.STOP, {"reason": reason})
         logger.info("Scheduler stopped (reason=%s).", reason)
 

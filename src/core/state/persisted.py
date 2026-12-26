@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.context import get_data_dir
 
@@ -18,6 +19,7 @@ class PersistedState(BaseModel):
 
     paused: bool = False
     pause_until: float = 0.0
+    engine: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str = _STATE_FILE) -> PersistedState:

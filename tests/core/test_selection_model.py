@@ -6,7 +6,9 @@ import pytest
 
 from configurations.runtime_models import ActivityPolicyConfig, MatchingConfig, SeasonPolicyConfig, TimePolicyConfig, WeatherPolicyConfig
 from core.models.association import Association
+from core.models.context import Context, WeatherData, WindowData
 from core.models.selection import VARIABLE_SEMANTIC_ITEMS, ContextVariable, ItemSignal, PolicyOutput, Selection, SemanticItem
+from core.models.weather import WeatherType
 from core.policies import ActivityPolicy, SeasonPolicy, TimePolicy, WeatherPolicy
 from core.runtime.selector import Selector, calculate_distribution
 
@@ -23,7 +25,6 @@ DAY_WORK = "day_work"
 WINTER_WORK = "winter_work"
 SUMMER_WORK = "summer_work"
 PRECIP = "precipitation"
-
 
 _ITEM_VAR = {item: var for var, items in VARIABLE_SEMANTIC_ITEMS.items() for item in items}
 
@@ -83,35 +84,39 @@ def test_scene_count_changes_internal_allocation_not_variable_budget() -> None:
     assert p.probabilities[WORK] == pytest.approx(q.probabilities[WORK])
 
 
-def test_hard_exclusion_or_and_groups_and_no_safe_scenes() -> None:
-    excluded_single = choose(
+def test_hard_excluded_single_item_scene_gets_zero_probability() -> None:
+    selection = choose(
         {"summer": 1.0, "winter": -1.0, "work": 1.0},
         {SUMMER_WORK: {"summer", "work"}, WINTER_WORK: {"winter", "work"}},
     )
-    assert excluded_single.probabilities == {SUMMER_WORK: 1.0, WINTER_WORK: 0.0}
-    assert excluded_single.excluded_scenes == {WINTER_WORK: frozenset({SemanticItem.WINTER})}
-    assert excluded_single.scene_compat[WINTER_WORK] == 0.0
+    assert selection.probabilities == {SUMMER_WORK: 1.0, WINTER_WORK: 0.0}
+    assert selection.excluded_scenes == {WINTER_WORK: frozenset({SemanticItem.WINTER})}
+    assert selection.scene_compat[WINTER_WORK] == 0.0
 
-    # OR-group stays safe unless every alternative is -1.0.
-    partial_or = choose({"rain": -1.0, "snow": -0.5}, {PRECIP: {"rain", "snow"}, WORK: {"work"}})
-    assert partial_or.reason == "fallback"
-    assert partial_or.excluded_scenes == {}
-    assert partial_or.scene_compat[PRECIP] == pytest.approx(0.5)
-    assert partial_or.probabilities[PRECIP] > 0.0
 
-    full_or = choose({"rain": -1.0, "snow": -1.0, "work": 0.5}, {PRECIP: {"rain", "snow"}, WORK: {"work"}})
-    assert full_or.excluded_scenes == {PRECIP: frozenset({SemanticItem.RAIN, SemanticItem.SNOW})}
-    assert full_or.probabilities == {PRECIP: 0.0, WORK: 1.0}
+def test_or_group_stays_safe_until_every_alternative_is_hard_excluded() -> None:
+    partial = choose({"rain": -1.0, "snow": -0.5}, {PRECIP: {"rain", "snow"}, WORK: {"work"}})
+    assert partial.reason == "fallback"
+    assert partial.excluded_scenes == {}
+    assert partial.scene_compat[PRECIP] == pytest.approx(0.5)
+    assert partial.probabilities[PRECIP] > 0.0
 
-    # AND-group across variables excludes even when another variable is strongly supported.
-    cross_var = choose(
+    full = choose({"rain": -1.0, "snow": -1.0, "work": 0.5}, {PRECIP: {"rain", "snow"}, WORK: {"work"}})
+    assert full.excluded_scenes == {PRECIP: frozenset({SemanticItem.RAIN, SemanticItem.SNOW})}
+    assert full.probabilities == {PRECIP: 0.0, WORK: 1.0}
+
+
+def test_cross_variable_exclusion_overrides_strong_support_on_other_variables() -> None:
+    selection = choose(
         {"winter": -1.0, "rain": 1.0, "snow": -1.0, "work": 1.0},
         {WINTER_WORK: {"winter", "rain", "snow"}, WORK: {"work"}},
         [["weather"], ["activity"]],
     )
-    assert cross_var.probabilities == {WINTER_WORK: 0.0, WORK: 1.0}
-    assert cross_var.excluded_scenes == {WINTER_WORK: frozenset({SemanticItem.WINTER})}
+    assert selection.probabilities == {WINTER_WORK: 0.0, WORK: 1.0}
+    assert selection.excluded_scenes == {WINTER_WORK: frozenset({SemanticItem.WINTER})}
 
+
+def test_returns_no_safe_scenes_when_catalog_is_empty_or_all_scenes_excluded() -> None:
     all_excluded = choose({"rain": -1.0, "snow": -1.0}, {PRECIP: {"rain", "snow"}})
     assert all_excluded.reason == "no_safe_scenes"
     assert all_excluded.probabilities == {}
@@ -122,87 +127,91 @@ def test_hard_exclusion_or_and_groups_and_no_safe_scenes() -> None:
     assert empty.probabilities == {}
 
 
-def test_distribution_is_continuous_at_zero_and_exclusion_endpoints() -> None:
-    # Crossing fit = 0 for a compound scene's secondary variable produces no step jump.
+def test_distribution_is_continuous_across_zero_fit() -> None:
     scenes = {DAY: {"day"}, DAY_WORK: {"day", "work"}}
     at_zero = choose({"day": (1.0, 0.75), "work": (0.0, 0.0)}, scenes).probabilities
     tiny_pos = choose({"day": (1.0, 0.75), "work": (0.001, 0.001)}, scenes).probabilities
     assert max(abs(at_zero[k] - tiny_pos[k]) for k in scenes) < 0.005
 
-    # Single-scene fade-out approaching -1.0 stays continuous because compat scales effective_claim.
-    fade_scenes = {RAIN: {"rain"}, WORK: {"work"}}
-    near_excl = choose({"rain": (-0.999, 0.0), "work": (0.001, 0.001)}, fade_scenes).probabilities
-    # Even when rain has a positive item being faded out by a cross-variable exclusion:
+
+def test_distribution_is_continuous_approaching_hard_exclusion() -> None:
     cross_fade = {WINTER_WORK: {"winter", "rain"}, DAY: {"day"}}
     almost_gone = choose({"winter": (-0.999, 0.0), "rain": (1.0, 0.8), "day": (0.5, 0.5)}, cross_fade, [["weather"], ["time"]]).probabilities
     gone = choose({"winter": (-1.0, 0.0), "rain": (1.0, 0.8), "day": (0.5, 0.5)}, cross_fade, [["weather"], ["time"]]).probabilities
     assert max(abs(almost_gone[k] - gone[k]) for k in cross_fade) < 0.005
+
+    fade_scenes = {RAIN: {"rain"}, WORK: {"work"}}
+    near_excl = choose({"rain": (-0.999, 0.0), "work": (0.001, 0.001)}, fade_scenes).probabilities
     assert near_excl[WORK] == pytest.approx(1.0)
 
 
-def test_best_fit_and_monotonicity_across_single_and_compound_scenes() -> None:
-    # Neutral activity: plain day beats day_work 2:1.
-    neutral_day = choose({"day": (1.0, 0.75)}, {DAY: {"day"}, DAY_WORK: {"day", "work"}}).probabilities
-    assert neutral_day[DAY] == pytest.approx(2.0 / 3.0)
-    assert neutral_day[DAY_WORK] == pytest.approx(1.0 / 3.0)
+def test_plain_scene_beats_compound_scene_when_secondary_variable_is_neutral() -> None:
+    probabilities = choose({"day": (1.0, 0.75)}, {DAY: {"day"}, DAY_WORK: {"day", "work"}}).probabilities
+    assert probabilities[DAY] == pytest.approx(2.0 / 3.0)
+    assert probabilities[DAY_WORK] == pytest.approx(1.0 / 3.0)
 
-    # Active work: compound day_work beats plain day.
-    working_day = choose({"day": (1.0, 0.75), "work": (1.0, 0.8)}, {DAY: {"day"}, DAY_WORK: {"day", "work"}}).probabilities
-    assert working_day[DAY_WORK] > working_day[DAY] > 0.0
 
-    # Ambient high-fit low-claim weather still lets clear_work beat plain work even when weather is lower tier.
-    ambient_clear = choose(
+def test_compound_scene_beats_plain_scene_when_all_associated_variables_fit() -> None:
+    probabilities = choose({"day": (1.0, 0.75), "work": (1.0, 0.8)}, {DAY: {"day"}, DAY_WORK: {"day", "work"}}).probabilities
+    assert probabilities[DAY_WORK] > probabilities[DAY] > 0.0
+
+
+def test_ambient_high_fit_low_claim_compound_scene_beats_plain_scene() -> None:
+    probabilities = choose(
         {"clear": (1.0, 0.25), "work": (1.0, 0.8)},
         {WORK: {"work"}, CLEAR_WORK: {"clear", "work"}},
         [["activity"], ["weather"]],
     ).probabilities
-    assert ambient_clear[CLEAR_WORK] > ambient_clear[WORK] > 0.0
+    assert probabilities[CLEAR_WORK] > probabilities[WORK] > 0.0
 
-    # Bounded storm fit ensures rain_work is never overtaken by plain rain.
-    storm = choose(
+
+def test_strong_storm_compound_scene_beats_plain_rain_scene() -> None:
+    probabilities = choose(
         {"rain": (1.0, 0.98), "work": (1.0, 0.8)},
         {RAIN: {"rain"}, RAIN_WORK: {"rain", "work"}},
         [["weather"], ["activity"]],
     ).probabilities
-    assert storm[RAIN_WORK] > storm[RAIN] > 0.0
+    assert probabilities[RAIN_WORK] > probabilities[RAIN] > 0.0
 
-    # Weak transition item (day=0.05) cannot borrow work=1.0 to steal time budget from sunset=1.0.
-    transition = choose(
+
+def test_weak_transition_item_cannot_borrow_other_variable_to_overtake_strong_peer() -> None:
+    probabilities = choose(
         {"day": (0.05, 0.04), "sunset": (1.0, 0.85), "work": (1.0, 0.0)},
         {DAY_WORK: {"day", "work"}, SUNSET: {"sunset"}},
         [["time"]],
     ).probabilities
-    assert transition[SUNSET] > transition[DAY_WORK] > 0.0
+    assert probabilities[SUNSET] > probabilities[DAY_WORK] > 0.0
 
 
-def test_unbound_item_zero_evidence_and_fallback_behavior() -> None:
-    # Dawn has high claim, but no dawn scene is bound -> time effective claim is 0.
-    unbound = choose(
+def test_unbound_high_claim_item_does_not_claim_variable_budget() -> None:
+    selection = choose(
         {"dawn": (1.0, 0.85), "summer": (1.0, 0.35)},
         {DAY: {"day"}, SUMMER: {"summer"}},
         [["time"], ["season"]],
     )
-    assert unbound.variable_budgets == pytest.approx({ContextVariable.SEASON: 1.0})
-    assert unbound.probabilities == {DAY: 0.0, SUMMER: 1.0}
+    assert selection.variable_budgets == pytest.approx({ContextVariable.SEASON: 1.0})
+    assert selection.probabilities == {DAY: 0.0, SUMMER: 1.0}
 
-    # Zero-evidence variable (fog/missing) claims no budget when another variable has evidence.
-    with_fog = choose(
+
+def test_zero_evidence_variable_claims_no_budget_when_other_variables_are_active() -> None:
+    selection = choose(
         {"day": (0.8, 0.6), "summer": (0.8, 0.3)},
         {RAIN: {"rain"}, DAY: {"day"}, SUMMER: {"summer"}},
     )
-    assert ContextVariable.WEATHER not in with_fog.variable_budgets
-    assert with_fog.probabilities[RAIN] == 0.0
+    assert ContextVariable.WEATHER not in selection.variable_budgets
+    assert selection.probabilities[RAIN] == 0.0
 
-    # Total zero evidence enters fallback and weights safe scenes by compat.
-    fb = choose(
+
+def test_zero_positive_evidence_falls_back_weighted_by_scene_compatibility() -> None:
+    selection = choose(
         {"rain": (-0.5, 0.0), "snow": (-1.0, 0.0)},
         {RAIN: {"rain"}, SNOW: {"snow"}, DAY: {"day"}},
     )
-    assert fb.reason == "fallback"
-    assert fb.probabilities[SNOW] == 0.0
-    assert fb.probabilities[DAY] == pytest.approx(0.5)
-    assert fb.probabilities[RAIN] == pytest.approx(0.5)
-    assert fb.excluded_scenes == {SNOW: frozenset({SemanticItem.SNOW})}
+    assert selection.reason == "fallback"
+    assert selection.probabilities[SNOW] == 0.0
+    assert selection.probabilities[DAY] == pytest.approx(0.5)
+    assert selection.probabilities[RAIN] == pytest.approx(0.5)
+    assert selection.excluded_scenes == {SNOW: frozenset({SemanticItem.SNOW})}
 
 
 def test_unassigned_variables_form_trailing_equal_tier_and_prevent_lock_in() -> None:
@@ -231,14 +240,26 @@ def test_order_invariance_across_outputs_associations_and_tiers() -> None:
     assert p[WORK] == pytest.approx(p[RAIN_WORK])
 
 
-def test_selector_export_and_import_state_use_variable_value_keys() -> None:
-    policies = [
-        ActivityPolicy(ActivityPolicyConfig()),
-        TimePolicy(TimePolicyConfig()),
-        SeasonPolicy(SeasonPolicyConfig()),
-        WeatherPolicy(WeatherPolicyConfig()),
-    ]
-    selector = Selector({RAIN: Association(SemanticItem.RAIN)}, policies, MatchingConfig())
-    exported = selector.export_state()
-    assert set(exported) == {"activity", "time", "season", "weather"}
-    selector.import_state(exported)
+def test_selector_export_and_import_state_preserves_selection_behavior() -> None:
+    def make_selector() -> Selector:
+        return Selector(
+            {RAIN: Association(SemanticItem.RAIN), WORK: Association(SemanticItem.WORK)},
+            [
+                ActivityPolicy(ActivityPolicyConfig(matchers=[{"source": "process", "match": "exact", "pattern": "code", "tag": "work"}])),
+                TimePolicy(TimePolicyConfig()),
+                SeasonPolicy(SeasonPolicyConfig()),
+                WeatherPolicy(WeatherPolicyConfig()),
+            ],
+            MatchingConfig(preference_tiers=[["weather"], ["activity"]]),
+        )
+
+    original = make_selector()
+    context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
+    for _ in range(90):
+        original.select(context)
+
+    restored = make_selector()
+    restored.import_state(original.export_state())
+
+    next_context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
+    assert original.select(next_context) == restored.select(next_context)

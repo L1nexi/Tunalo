@@ -140,27 +140,30 @@ $$
 > [!NOTE]
 > 本节记录两周实测回放中验证过方向可行的**初步设计思路**，非最终定死的参数表。阶段 B 实施时按每个 Policy 单独审视建模细节与具体取值。
 
-### 3.1 `WeatherPolicy`（`src/core/policies/weather.py`）
+### 3.1 `WeatherPolicy`（`src/core/policies/weather.py`，阶段 B 已落地）
 
-- **常态与事件区分**：晴朗／阴天等常态天色 `fit` 可达高值（保证复合场景 Best-fit），但 `claim` 封顶于低位（防止绑定晴／阴预设且天气置顶时锁死下层）；降水按毛毛雨 → 小雨 → 中雨 → 大雨／暴雨逐级抬升 `fit` 与 `base_claim`；雾／缺失／未知保持中性。
-- **排斥**：晴／阴等无降水天气对 `rain`/`snow` 给出硬排斥（`fit = -1.0`）；降水对 `clear`/`cloudy` 给出硬排斥。
-- **对比度与持续钝化方向**：仅调节 `claim`、不改变客观 `fit`；刚出现降水时鲜活，长时持续后按降水强度分档回落至不同底盘（弱毛毛雨底盘低，中强降水底盘高，暴雨基本不钝化），且**雨势显著升级时刷新鲜活度**（避免次日小雨背负前日毛毛雨的钝化债）。状态经 `export_state` / `import_state` 跨热更新保留。
+- **语义归属与弱抑制**：所有降水类型对应语义项（`rain`/`snow`）的客观贴合度均为 `fit = 1.0`，强弱完全由 `base_claim` 表达（`0.35` 轻毛毛雨 / 霰 → `0.50` 毛毛雨 → `0.65` 浓毛毛雨 / 小雨 / 冻雨 / 小阵雨 → `0.80` 中雨 / 中雪 → `0.85` 阵雨 → `0.90` 大雨 / 大雪 → `0.95` 强阵雨 / 雷暴 → `0.98` 强雷暴）；降水对 `clear` 硬排斥（`-1.0`），对 `cloudy` 保留弱抑制（`-0.25`），`rain` 与 `snow` 互不排斥。
+- **常态天色**：`clear=(1.0, 0.25)`、`mainly_clear=(0.75, 0.20)`、`partly_cloudy` 双项 `(0.25, 0.10)`、`overcast=(1.0, 0.25)`；`fog` 为已知中性，`unknown`/缺失为未映射中性。
+- **隔天钝化（仅调节 `claim`，不改变 `fit`）**：`0–4h` 保持 `1.0x`；`4–24h` 线性软化至强度相关的底盘 `floor = 0.4 + 0.6 * base_claim`；记录 `peak_claim`，当 `base_claim - peak_claim >= 0.15` 时刷新鲜活起点（避免弱雨钝化拖累强雨，也避免小幅横跳无限重置）。连续观测到无降水满 `6h` 或距上次降水超 `24h` 重置。
+- **跨重启持久化**：状态（`fresh_since`、`peak_claim`、`last_precip_ts`、`dry_since`）同时通过 `export_state` / `import_state` 跨热重载保留，并由 `Engine`（`save_persisted_state` / `restore_persisted_state`）托管到 `state.json` 的 `engine` 段，与 `SchedulerState` 的暂停生命周期状态分离。
 
-### 3.2 `ActivityPolicy`（`src/core/policies/activity.py`）
+### 3.2 `ActivityPolicy`（`src/core/policies/activity.py`，阶段 B 已落地）
 
-- **非对称滤波方向**：以内部有符号置信度 `belief ∈ [-1, 1]` 替代旧 600 槽等权滑窗——匹配工作／休闲时较快积累，切去对立活动时更快转向，切去 `OTHER` 或离座时缓慢向 `0` 衰减（避免多任务短时切窗打穿工作状态）。
-- **信号与排斥**：主项 `fit` 与 `claim` 随 `|belief|` 平滑爬升（`claim` 封顶于留出非违和氛围呼吸空间的水平，或按产品口径调整）；对立项 `fit` 随 `|belief|` 线性滑落至 `-1.0` 硬排除，守住 SFW 且无需额外迟滞状态。
-- 保留既有 `CompiledActivityMatcher` 优先级与标准化规则；`export_state` / `import_state` 仅迁移轻量内部状态。
+- **二阶临界阻尼惯性滤波**：维护短期意图 `intent` 与活动置信度 `belief ∈ [-1, 1]`（解耦活跃响应与无证据遗忘）。命中 `work (+1)` / `leisure (-1)` 时两级串联 EMA 以统一时间常数 `tau_active = 65s` 推进（`intent += alpha * (target - intent)`、`belief += alpha * (intent - belief)`）；命中 `OTHER` 或离座空闲（非全屏且 `idle >= 900s`）时 `intent` 与 `belief` 均以 `1 / 600` 线性衰减回 `0`（10 分钟干净归零）。
+- **信号与排斥**：令 `m = |belief|`，`m == 0` 时输出空 `items`；主项 `fit = m`、`claim = 0.80 * m`；对立项 `fit = -min(1.0, m / 0.50)`、`claim = 0.0`（工作满约 1.8 分钟锁定 SFW；满工作下回 1 分钟微信仍保持 `fit >= 0.50`）。
+- 保留既有 `CompiledActivityMatcher` 优先级与标准化规则；`ActivityDetails` 记录 `intent`、`belief`（不再保留旧 600 槽 `_history` 与 `observation_counts`）；`export_state` / `import_state` 仅迁移 `intent` 与 `belief`；移除旧 `ActivityPolicyConfig.age_scale`。
 
-### 3.3 `TimePolicy`（`src/core/policies/time.py`）
+### 3.3 `TimePolicy`（`src/core/policies/time.py`，阶段 B 已落地）
 
-- 沿用本地日出日落、`virtual_hour` 镜像幂映射与周期曲线得到连续相位 $s_i \in [-1, 1]$；缺 `sun_times` 时输出空 `items`。
-- 正半轴直接映射为连续 `fit` 与分档 `claim`（`dawn`/`sunset` 短时高光上限略高于 `day`/`night`），彻底消除过渡死区；负半轴平滑滑落至 `-1.0` 硬排除。
+- 沿用本地日出日落、`virtual_hour` 镜像幂映射（`phase_gamma = 3.0`）与周期曲线得到连续相位 $s_i \in [-1, 1]$；缺 `sun_times` 时输出空 `items`。
+- 正半轴（`s > 0`）：`fit = s`，`claim = cap * s`，`day`/`night` 上限 `0.75`，`dawn`/`sunset` 上限 `0.85`。
+- 负半轴（`s < 0`）：`fit = -min(1.0, -s / 0.5)`，`claim = 0.0`（日落后约 36 分钟完全硬排除白天）。零值项省略。
 
-### 3.4 `SeasonPolicy`（`src/core/policies/season.py`）
+### 3.4 `SeasonPolicy`（`src/core/policies/season.py`，阶段 B 已落地）
 
 - 沿用 365 日周期与平台曲线得到连续相位 $s_i \in [-1, 1]$。
-- 正半轴直接映射为连续 `fit` 与温和底色上限的 `claim`（避免全年大部分日子与时段五五开）；负半轴平滑滑落至 `-1.0` 硬排除。
+- 正半轴（`s > 0`）：`fit = s`，`claim = 0.4 * s`。
+- 负半轴（`s < 0`）：`fit = -min(1.0, -s / 0.5)`，`claim = 0.0`。零值项省略。
 
 ---
 

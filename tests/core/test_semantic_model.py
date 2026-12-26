@@ -9,7 +9,7 @@ from configurations.profile_compiler import ProfileCompiler
 from configurations.runtime_models import ActivityPolicyConfig, MatchingConfig, SeasonPolicyConfig, TimePolicyConfig, WeatherPolicyConfig
 from core.models.association import Association
 from core.models.context import Context, SunTimesData, WeatherData, WindowData
-from core.models.selection import ContextVariable, PolicyOutput, Selection, SemanticItem
+from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, Selection, SemanticItem
 from core.models.weather import WeatherType
 from core.policies import ActivityPolicy, SeasonPolicy, TimePolicy, WeatherPolicy
 from core.runtime.selector import Selector
@@ -34,37 +34,97 @@ def observation(process: str = "", title: str = "", *, day: int = 172, hour: flo
     )
 
 
+def weather_observation(weather_type: WeatherType | None, *, base: datetime, hours: float) -> Context:
+    when = base + timedelta(hours=hours)
+    return Context(time=when.timetuple(), weather=WeatherData(type=weather_type) if weather_type is not None else None)
+
+
 def replay(policy: ActivityPolicy, processes: list[str]) -> dict[str, float]:
     for process in processes:
         result = policy.evaluate(observation(process))
     return fits(result, SemanticItem.WORK, SemanticItem.LEISURE)
 
 
-def activity_config(**parameters: float) -> ActivityPolicyConfig:
+def activity_config() -> ActivityPolicyConfig:
     return ActivityPolicyConfig(
         matchers=[
             {"source": "process", "match": "exact", "pattern": "code", "tag": "work"},
             {"source": "process", "match": "exact", "pattern": "vlc", "tag": "leisure"},
         ],
-        **parameters,
     )
 
 
-@pytest.mark.parametrize("slots, expected", [(1, 0.003327787), (60, 0.198914147), (120, 0.392275167), (180, 0.571668849), (600, 1)])
-def test_s05_startup_uses_weighted_evidence_with_full_window_denominator(slots: int, expected: float) -> None:
-    policy = ActivityPolicy(activity_config(age_scale=300))
-    result = replay(policy, ["code.exe"] * slots)
-    assert result["work"] == pytest.approx(expected, abs=1e-9)
-    assert result["leisure"] == pytest.approx(-expected, abs=1e-9)
+def test_activity_builds_gradually_and_locks_out_opposite_activity() -> None:
+    policy = ActivityPolicy(activity_config())
+    s1 = policy.evaluate(observation("code.exe")).signal_for(SemanticItem.WORK)
+    for _ in range(59):
+        out60 = policy.evaluate(observation("code.exe"))
+    for _ in range(60):
+        out120 = policy.evaluate(observation("code.exe"))
+    for _ in range(180):
+        out300 = policy.evaluate(observation("code.exe"))
+
+    w60 = out60.signal_for(SemanticItem.WORK)
+    w120 = out120.signal_for(SemanticItem.WORK)
+    w300 = out300.signal_for(SemanticItem.WORK)
+    assert 0.0 < s1.fit < w60.fit < 0.5 <= w120.fit < w300.fit <= 1.0
+    assert 0.0 < s1.claim < w60.claim < w120.claim < w300.claim < 1.0
+    assert out120.signal_for(SemanticItem.LEISURE) == ItemSignal(fit=-1.0, claim=0.0)
 
 
-def test_s02_new_observation_has_more_effect_than_same_direction_at_oldest_slot() -> None:
-    old = replay(ActivityPolicy(activity_config()), ["code.exe"] + ["chrome.exe"] * 599)
-    new = replay(ActivityPolicy(activity_config()), ["chrome.exe"] * 599 + ["code.exe"])
+def test_activity_short_opposite_glitch_preserves_sfw_while_sustained_switch_reverses() -> None:
+    policy = ActivityPolicy(activity_config())
+    for _ in range(600):
+        policy.evaluate(observation("code.exe"))
+    for _ in range(60):
+        brief = policy.evaluate(observation("vlc.exe"))
+    assert brief.signal_for(SemanticItem.WORK).fit >= 0.5
+    assert brief.signal_for(SemanticItem.LEISURE) == ItemSignal(fit=-1.0, claim=0.0)
+
+    for _ in range(120):
+        switched = policy.evaluate(observation("vlc.exe"))
+    leisure = switched.signal_for(SemanticItem.LEISURE)
+    assert leisure.fit >= 0.5
+    assert 0.0 < leisure.claim < 1.0
+    assert switched.signal_for(SemanticItem.WORK) == ItemSignal(fit=-1.0, claim=0.0)
+
+
+def test_activity_frequent_switching_dampens_and_settles_near_neutral() -> None:
+    from_neutral = ActivityPolicy(activity_config())
+    for _ in range(6):
+        for process in (["code.exe"] * 20) + (["vlc.exe"] * 20):
+            neutral_out = from_neutral.evaluate(observation(process))
+    assert neutral_out.signal_for(SemanticItem.WORK).fit < 0.15
+    assert neutral_out.signal_for(SemanticItem.LEISURE).fit < 0.15
+
+    from_work = ActivityPolicy(activity_config())
+    for _ in range(600):
+        from_work.evaluate(observation("code.exe"))
+    for _ in range(12):
+        for process in (["code.exe"] * 20) + (["vlc.exe"] * 20):
+            settled = from_work.evaluate(observation(process))
+    assert settled.signal_for(SemanticItem.WORK).fit < 0.15
+    assert settled.signal_for(SemanticItem.LEISURE).fit < 0.15
+
+
+def test_activity_export_and_import_state_preserves_subsequent_outputs() -> None:
+    policy = ActivityPolicy(activity_config())
+    for process in ["code.exe"] * 90 + ["vlc.exe"] * 15:
+        policy.evaluate(observation(process))
+
+    restored = ActivityPolicy(activity_config())
+    restored.import_state(policy.export_state())
+    for process in ["vlc.exe"] * 5 + ["chrome.exe"] * 5:
+        assert policy.evaluate(observation(process)) == restored.evaluate(observation(process))
+
+
+def test_recent_activity_outweighs_earlier_activity_after_unmatched_gap() -> None:
+    old = replay(ActivityPolicy(activity_config()), ["code.exe"] * 120 + ["chrome.exe"] * 120)
+    new = replay(ActivityPolicy(activity_config()), ["chrome.exe"] * 120 + ["code.exe"] * 120)
     assert new["work"] > old["work"] > 0
 
 
-def test_s02_sampling_intervals_do_not_change_slot_weights() -> None:
+def test_activity_depends_on_observation_sequence_not_clock_timestamps() -> None:
     fast, slow = ActivityPolicy(activity_config()), ActivityPolicy(activity_config())
     for index, process in enumerate(["code.exe"] * 100 + ["chrome.exe"] * 50 + ["vlc.exe"] * 20):
         a = fast.evaluate(observation(process, hour=12))
@@ -72,43 +132,32 @@ def test_s02_sampling_intervals_do_not_change_slot_weights() -> None:
     assert fits(a) == fits(b)
 
 
-def test_s03_last_600_observations_completely_replace_previous_activity() -> None:
+def test_sustained_opposite_activity_replaces_previous_activity() -> None:
     policy = ActivityPolicy(activity_config())
     replay(policy, ["code.exe"] * 900)
     result = replay(policy, ["vlc.exe"] * 600)
-    assert result == {"work": -1, "leisure": 1}
+    assert result["leisure"] > 0.99
+    assert result["work"] == -1.0
 
 
-def test_s04_swap_work_and_leisure_reverses_weighted_evidence() -> None:
-    first = replay(ActivityPolicy(activity_config()), ["code.exe"] * 120 + ["chrome.exe"] * 20 + ["vlc.exe"] * 80)
-    second = replay(ActivityPolicy(activity_config()), ["vlc.exe"] * 120 + ["chrome.exe"] * 20 + ["code.exe"] * 80)
-    assert first["work"] == pytest.approx(second["leisure"])
-    assert first["leisure"] == pytest.approx(second["work"])
+def test_swapping_work_and_leisure_mirrors_activity_signals() -> None:
+    first_policy = ActivityPolicy(activity_config())
+    second_policy = ActivityPolicy(activity_config())
+    for process in ["code.exe"] * 120 + ["chrome.exe"] * 20 + ["vlc.exe"] * 80:
+        first = first_policy.evaluate(observation(process))
+    for process in ["vlc.exe"] * 120 + ["chrome.exe"] * 20 + ["code.exe"] * 80:
+        second = second_policy.evaluate(observation(process))
+    assert first.signal_for(SemanticItem.WORK) == pytest.approx(second.signal_for(SemanticItem.LEISURE))
+    assert first.signal_for(SemanticItem.LEISURE) == pytest.approx(second.signal_for(SemanticItem.WORK))
 
 
-def test_other_adds_zero_direction_without_immediately_clearing_existing_history() -> None:
+def test_unmatched_window_decays_established_activity_gradually_to_neutral() -> None:
     policy = ActivityPolicy(activity_config())
     established = replay(policy, ["code.exe"] * 180)
     one_unknown = replay(policy, ["chrome.exe"])
     no_history = replay(policy, ["chrome.exe"] * 600)
     assert established["work"] > one_unknown["work"] > 0
     assert no_history == {"work": 0, "leisure": 0}
-
-
-def test_activity_details_report_how_many_slots_each_kind_occupies() -> None:
-    policy = ActivityPolicy(activity_config())
-    for process in ["code.exe"] * 3 + ["vlc.exe"] * 2 + ["chrome.exe"]:
-        evaluation = policy.evaluate(observation(process))
-
-    assert evaluation.details.observation_counts == {"work": 3, "leisure": 2, "other": 1}
-
-
-def test_observation_counts_cover_only_the_most_recent_600_slots() -> None:
-    policy = ActivityPolicy(activity_config())
-    for process in ["code.exe"] * 300 + ["vlc.exe"] * 400:
-        evaluation = policy.evaluate(observation(process))
-
-    assert evaluation.details.observation_counts == {"work": 200, "leisure": 400}
 
 
 def test_non_fullscreen_idle_below_threshold_still_matches_activity() -> None:
@@ -129,7 +178,8 @@ def test_non_fullscreen_unattended_idle_decays_established_activity_to_neutral()
     policy = ActivityPolicy(activity_config())
     for _ in range(600):
         established = policy.evaluate(observation("code.exe"))
-    assert established.signal_for(SemanticItem.WORK).fit == 1.0
+    established_fit = established.signal_for(SemanticItem.WORK).fit
+    assert established_fit > 0.99
 
     idle_context = observation("code.exe")
     idle_context.idle = 900.0
@@ -139,7 +189,7 @@ def test_non_fullscreen_unattended_idle_decays_established_activity_to_neutral()
     assert first_idle.details.match_source == "idle"
     assert first_idle.details.matched_rule is None
     assert first_idle.details.matched_tag is None
-    assert first_idle.signal_for(SemanticItem.WORK).fit < 1.0
+    assert first_idle.signal_for(SemanticItem.WORK).fit < established_fit
 
     for _ in range(599):
         neutral = policy.evaluate(idle_context)
@@ -147,9 +197,11 @@ def test_non_fullscreen_unattended_idle_decays_established_activity_to_neutral()
 
 
 def test_fullscreen_unattended_idle_preserves_activity_matching() -> None:
-    policy = ActivityPolicy(activity_config(age_scale=300))
+    policy = ActivityPolicy(activity_config())
     for _ in range(600):
-        policy.evaluate(observation("code.exe"))
+        before = policy.evaluate(observation("code.exe"))
+    before_fit = before.signal_for(SemanticItem.WORK).fit
+    assert before_fit > 0.99
 
     fullscreen_context = observation("code.exe")
     fullscreen_context.idle = 3600.0
@@ -158,7 +210,7 @@ def test_fullscreen_unattended_idle_preserves_activity_matching() -> None:
 
     assert evaluation.details.match_source == "process"
     assert evaluation.details.matched_tag == "work"
-    assert evaluation.signal_for(SemanticItem.WORK).fit == 1.0
+    assert evaluation.signal_for(SemanticItem.WORK).fit >= before_fit
 
 
 @pytest.mark.parametrize(
@@ -248,20 +300,37 @@ def test_s08_season_transitions_monotonic_connected_and_periodic() -> None:
     for boundary in [73, 87, 165, 179, 258, 272, 348, 362, 365]:
         before = fits(policy.evaluate(observation(day=boundary - 1)), *season_items)
         current = fits(policy.evaluate(observation(day=boundary)), *season_items)
-        assert all(abs(before[item] - current[item]) < 0.03 for item in current)
-    leap = Context(time=datetime(2024, 12, 31).timetuple())  # tm_yday=366, same periodic position as day 1
+        assert all(abs(before[item] - current[item]) < 0.05 for item in current)
+    leap = Context(time=datetime(2024, 12, 31).timetuple())
     assert fits(policy.evaluate(leap), *season_items) == fits(policy.evaluate(observation(day=1)), *season_items)
 
 
-@pytest.mark.parametrize("alpha, expected", [(2, 0.96), (3, 0.9941860465116279)])
-def test_time_maps_equal_distance_from_peak_to_equal_salience(alpha: float, expected: float) -> None:
-    policy = TimePolicy(TimePolicyConfig(activation_alpha=alpha))
-    morning = policy.evaluate(observation(hour=9))
-    afternoon = policy.evaluate(observation(hour=15))
-    assert morning.signal_for(SemanticItem.DAY).fit == pytest.approx(expected)
-    assert afternoon.signal_for(SemanticItem.DAY).fit == pytest.approx(expected)
-    assert morning.signal_for(SemanticItem.NIGHT).fit == pytest.approx(-expected)
-    assert afternoon.signal_for(SemanticItem.NIGHT).fit == pytest.approx(-expected)
+def test_season_claim_stays_ambient_and_scales_with_support() -> None:
+    season_policy = SeasonPolicy(SeasonPolicyConfig())
+    time_policy = TimePolicy(TimePolicyConfig())
+    peak_day_claim = time_policy.evaluate(observation(hour=12)).signal_for(SemanticItem.DAY).claim
+
+    peak = season_policy.evaluate(observation(day=355))
+    winter_peak = peak.signal_for(SemanticItem.WINTER)
+    assert winter_peak.fit == 1.0
+    assert 0.0 < winter_peak.claim < peak_day_claim
+    assert peak.signal_for(SemanticItem.SUMMER).claim == 0.0
+
+    transition = season_policy.evaluate(observation(day=60))
+    partial_winter = transition.signal_for(SemanticItem.WINTER)
+    assert 0.0 < partial_winter.fit < 1.0
+    assert 0.0 < partial_winter.claim < winter_peak.claim
+    assert transition.signal_for(SemanticItem.SUMMER).claim == 0.0
+
+
+def test_season_hard_excludes_opposite_season_through_mid_season_and_fades_in_transition() -> None:
+    policy = SeasonPolicy(SeasonPolicyConfig())
+    for day in (15, 32):
+        assert policy.evaluate(observation(day=day)).signal_for(SemanticItem.SUMMER) == ItemSignal(fit=-1.0, claim=0.0)
+
+    summer_transition = policy.evaluate(observation(day=60)).signal_for(SemanticItem.SUMMER)
+    assert -1.0 < summer_transition.fit < 0.0
+    assert summer_transition.claim == 0.0
 
 
 def test_season_alpha_strengthens_partial_support_without_moving_peak() -> None:
@@ -278,6 +347,21 @@ def test_season_alpha_strengthens_partial_support_without_moving_peak() -> None:
         == steep.evaluate(observation(day=80)).signal_for(SemanticItem.SPRING).fit
         == 1
     )
+
+
+def test_time_maps_equal_distance_from_peak_to_equal_salience() -> None:
+    mild = TimePolicy(TimePolicyConfig(activation_alpha=2))
+    steep = TimePolicy(TimePolicyConfig(activation_alpha=3))
+    morning_mild = mild.evaluate(observation(hour=9))
+    afternoon_mild = mild.evaluate(observation(hour=15))
+    morning_steep = steep.evaluate(observation(hour=9))
+    afternoon_steep = steep.evaluate(observation(hour=15))
+
+    assert morning_mild.signal_for(SemanticItem.DAY) == pytest.approx(afternoon_mild.signal_for(SemanticItem.DAY))
+    assert morning_steep.signal_for(SemanticItem.DAY) == pytest.approx(afternoon_steep.signal_for(SemanticItem.DAY))
+    assert 0.0 < morning_mild.signal_for(SemanticItem.DAY).fit < morning_steep.signal_for(SemanticItem.DAY).fit < 1.0
+    assert morning_mild.signal_for(SemanticItem.NIGHT) == ItemSignal(fit=-1.0, claim=0.0)
+    assert afternoon_mild.signal_for(SemanticItem.NIGHT) == ItemSignal(fit=-1.0, claim=0.0)
 
 
 @pytest.mark.parametrize(
@@ -298,7 +382,7 @@ def test_s09_time_anchors_follow_sun_times_and_day_night_midpoints(sunrise: floa
         assert result[item] == 1
         assert result[opposites[item]] == -1
         assert all(value == 0 for other, value in result.items() if other not in {item, opposites[item]})
-        neighbor = policy.evaluate(observation(hour=hour + 1 / 60, sunrise=sunrise, sunset=sunset)).signal_for(SemanticItem(item)).fit
+        neighbor = policy.evaluate(observation(hour=hour + 5 / 60, sunrise=sunrise, sunset=sunset)).signal_for(SemanticItem(item)).fit
         assert 0 < neighbor < 1
 
 
@@ -341,30 +425,64 @@ def test_missing_sun_times_are_neutral_and_clear_previous_anchors() -> None:
     assert result.details.day_start_hour is None
 
 
-def test_time_broadens_day_and_narrows_sunset_with_mirror_phase_mapping() -> None:
+def test_time_broadens_day_and_night_relative_to_dawn_and_sunset() -> None:
     policy = TimePolicy(TimePolicyConfig())
     morning = policy.evaluate(observation(hour=9))
     evening = policy.evaluate(observation(hour=19.5))
-    assert morning.signal_for(SemanticItem.DAY).fit == pytest.approx(0.96)
-    assert morning.signal_for(SemanticItem.DAWN).fit == pytest.approx(0.4705882352941177)
-    assert evening.signal_for(SemanticItem.SUNSET).fit == pytest.approx(0.8545994065281899)
-    assert evening.signal_for(SemanticItem.NIGHT).fit == pytest.approx(0.7344262295081968)
+
+    assert morning.signal_for(SemanticItem.DAY).fit > morning.signal_for(SemanticItem.DAWN).fit > 0.0
+    assert evening.signal_for(SemanticItem.NIGHT).fit > evening.signal_for(SemanticItem.SUNSET).fit > 0.0
 
 
-def test_time_mirror_mapping_keeps_opposing_pairs_symmetric_and_closes_across_midnight() -> None:
+def test_time_highlights_dawn_and_sunset_above_day_and_night_without_full_lock_in() -> None:
+    policy = TimePolicy(TimePolicyConfig())
+    dawn = policy.evaluate(observation(hour=6)).signal_for(SemanticItem.DAWN)
+    day = policy.evaluate(observation(hour=12)).signal_for(SemanticItem.DAY)
+    sunset = policy.evaluate(observation(hour=18)).signal_for(SemanticItem.SUNSET)
+    night = policy.evaluate(observation(hour=0)).signal_for(SemanticItem.NIGHT)
+
+    assert day.claim == pytest.approx(night.claim)
+    assert dawn.claim == pytest.approx(sunset.claim)
+    assert 0.0 < day.claim < sunset.claim < 1.0
+
+    twilight = policy.evaluate(observation(hour=18.25))
+    assert 0.0 < twilight.signal_for(SemanticItem.SUNSET).claim < sunset.claim
+    assert twilight.signal_for(SemanticItem.DAY).claim == 0.0
+
+
+def test_time_twilight_suppresses_then_hard_excludes_opposite_phase() -> None:
+    policy = TimePolicy(TimePolicyConfig())
+    day_twilight = policy.evaluate(observation(hour=18.25)).signal_for(SemanticItem.DAY)
+    assert -1.0 < day_twilight.fit < 0.0
+    assert day_twilight.claim == 0.0
+
+    assert policy.evaluate(observation(hour=19.0)).signal_for(SemanticItem.DAY) == ItemSignal(fit=-1.0, claim=0.0)
+
+
+def test_time_opposing_pairs_exclude_each_other_and_wrap_continuously_across_midnight() -> None:
     policy = TimePolicy(TimePolicyConfig())
     time_items = (SemanticItem.DAWN, SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.NIGHT)
     for half_hour in range(48):
-        result = fits(policy.evaluate(observation(hour=half_hour / 2)), *time_items)
-        assert result["day"] == pytest.approx(-result["night"], abs=1e-12, rel=0)
-        assert result["dawn"] == pytest.approx(-result["sunset"], abs=1e-12, rel=0)
+        output = policy.evaluate(observation(hour=half_hour / 2))
+        for first, second in ((SemanticItem.DAY, SemanticItem.NIGHT), (SemanticItem.DAWN, SemanticItem.SUNSET)):
+            sig_a = output.signal_for(first)
+            sig_b = output.signal_for(second)
+            if sig_a.fit > 0.0:
+                assert sig_b.fit < 0.0 and sig_b.claim == 0.0
+                if sig_a.fit >= 0.5:
+                    assert sig_b.fit == -1.0
+            elif sig_b.fit > 0.0:
+                assert sig_a.fit < 0.0 and sig_a.claim == 0.0
+                if sig_b.fit >= 0.5:
+                    assert sig_a.fit == -1.0
+            else:
+                assert sig_a == ItemSignal()
+                assert sig_b == ItemSignal()
     before = fits(policy.evaluate(observation(hour=23 + 59 / 60)), *time_items)
     after = fits(policy.evaluate(observation(hour=1 / 60)), *time_items)
     assert before["night"] == pytest.approx(after["night"], abs=1e-12, rel=0)
-    assert all(abs(before[item] - after[item]) < 0.0001 for item in before)
-    midnight = fits(policy.evaluate(observation(hour=0)), *time_items)
-    next_midnight = fits(policy.evaluate(observation(hour=24)), *time_items)
-    assert midnight == next_midnight
+    assert all(abs(before[item] - after[item]) < 0.001 for item in before)
+    assert fits(policy.evaluate(observation(hour=0)), *time_items) == fits(policy.evaluate(observation(hour=24)), *time_items)
 
 
 def test_time_priority_softly_shares_with_season_after_early_sunset() -> None:
@@ -383,27 +501,53 @@ def test_time_priority_softly_shares_with_season_after_early_sunset() -> None:
     assert result.probabilities["night_work"] > 0
 
 
-def test_drizzle_strengthening_increases_rain_support() -> None:
+def test_drizzle_severity_increases_rain_claim_with_full_fit() -> None:
     policy = WeatherPolicy(WeatherPolicyConfig())
-    light = policy.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))).signal_for(SemanticItem.RAIN).fit
-    ordinary = policy.evaluate(Context(weather=WeatherData(type=WeatherType.DRIZZLE))).signal_for(SemanticItem.RAIN).fit
-    heavy = policy.evaluate(Context(weather=WeatherData(type=WeatherType.DENSE_DRIZZLE))).signal_for(SemanticItem.RAIN).fit
-    assert 0.9 <= light < ordinary < heavy < 1
+    light = policy.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))).signal_for(SemanticItem.RAIN)
+    ordinary = policy.evaluate(Context(weather=WeatherData(type=WeatherType.DRIZZLE))).signal_for(SemanticItem.RAIN)
+    heavy = policy.evaluate(Context(weather=WeatherData(type=WeatherType.DENSE_DRIZZLE))).signal_for(SemanticItem.RAIN)
+    assert light.fit == ordinary.fit == heavy.fit == 1.0
+    assert 0.0 < light.claim < ordinary.claim < heavy.claim < 1.0
 
 
-@pytest.mark.parametrize(
-    "weather_type, strength",
-    [
-        (WeatherType.LIGHT_RAIN, 0.96),
-        (WeatherType.RAIN, 1.0),
-        (WeatherType.HEAVY_RAIN, 1.0),
-        (WeatherType.VIOLENT_RAIN_SHOWER, 1.0),
-    ],
-)
-def test_rain_levels_map_within_bounded_item_signal_range(weather_type: WeatherType, strength: float) -> None:
-    result = WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=WeatherData(type=weather_type)))
-    assert result.signal_for(SemanticItem.RAIN).fit == strength
-    assert result.signal_for(SemanticItem.RAIN).claim == strength
+def test_rain_and_storm_severity_increase_claim_with_full_fit() -> None:
+    policy = WeatherPolicy(WeatherPolicyConfig())
+    rain_types = [WeatherType.LIGHT_RAIN, WeatherType.RAIN, WeatherType.HEAVY_RAIN, WeatherType.VIOLENT_RAIN_SHOWER]
+    storm_types = [WeatherType.HEAVY_RAIN, WeatherType.THUNDERSTORM, WeatherType.STRONG_THUNDERSTORM]
+
+    rain_outputs = [policy.evaluate(Context(weather=WeatherData(type=weather_type))) for weather_type in rain_types]
+    storm_outputs = [WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=WeatherData(type=wt))) for wt in storm_types]
+
+    assert all(out.signal_for(SemanticItem.RAIN).fit == 1.0 for out in (*rain_outputs, *storm_outputs))
+    assert all(out.signal_for(SemanticItem.SNOW) == ItemSignal() for out in (*rain_outputs, *storm_outputs))
+    rain_claims = [out.signal_for(SemanticItem.RAIN).claim for out in rain_outputs]
+    storm_claims = [out.signal_for(SemanticItem.RAIN).claim for out in storm_outputs]
+    assert rain_claims == sorted(rain_claims) and len(set(rain_claims)) == len(rain_claims)
+    assert storm_claims == sorted(storm_claims) and len(set(storm_claims)) == len(storm_claims)
+    assert max(*rain_claims, *storm_claims) < 1.0
+
+
+def test_snow_severity_increases_claim_without_inventing_rain() -> None:
+    policy = WeatherPolicy(WeatherPolicyConfig())
+    snow_types = [WeatherType.SNOW_GRAINS, WeatherType.LIGHT_SNOW, WeatherType.LIGHT_SNOW_SHOWER, WeatherType.SNOW, WeatherType.HEAVY_SNOW]
+    outputs = [policy.evaluate(Context(weather=WeatherData(type=weather_type))) for weather_type in snow_types]
+    claims = [out.signal_for(SemanticItem.SNOW).claim for out in outputs]
+
+    assert all(out.signal_for(SemanticItem.SNOW).fit == 1.0 for out in outputs)
+    assert all(out.signal_for(SemanticItem.RAIN) == ItemSignal() for out in outputs)
+    assert claims == sorted(claims) and len(set(claims)) == len(claims)
+    assert 0.0 < claims[0] and claims[-1] < 1.0
+
+
+def test_ambient_sky_claims_stay_below_precipitation() -> None:
+    policy = WeatherPolicy(WeatherPolicyConfig())
+    clear = policy.evaluate(Context(weather=WeatherData(type=WeatherType.CLEAR))).signal_for(SemanticItem.CLEAR)
+    overcast = policy.evaluate(Context(weather=WeatherData(type=WeatherType.OVERCAST))).signal_for(SemanticItem.CLOUDY)
+    drizzle = policy.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))).signal_for(SemanticItem.RAIN)
+
+    assert clear.fit == overcast.fit == 1.0
+    assert 0.0 < clear.claim < drizzle.claim
+    assert 0.0 < overcast.claim < drizzle.claim
 
 
 @pytest.mark.parametrize(
@@ -425,8 +569,7 @@ def test_light_precipitation_dominates_weather_tier_without_hard_zeroing_winter(
     result = selector.select(context)
 
     assert result.reason == "cascade"
-    assert result.probabilities["rain_snow"] == pytest.approx(0.92)
-    assert result.probabilities["winter"] == pytest.approx(0.08)
+    assert result.probabilities["rain_snow"] > result.probabilities["winter"] > 0.0
 
 
 @pytest.mark.parametrize(
@@ -445,15 +588,6 @@ def test_thunderstorm_is_strong_rain_scene_evidence_without_explicit_rain(weathe
     assert result["clear"] == -1.0
     assert -0.5 < result["cloudy"] < 0
     assert result["snow"] == 0
-
-
-def test_thunderstorm_severity_saturates_bounded_rain_signal() -> None:
-    policy = WeatherPolicy(WeatherPolicyConfig())
-    signals = [
-        policy.evaluate(Context(weather=WeatherData(type=weather_type))).signal_for(SemanticItem.RAIN).fit
-        for weather_type in [WeatherType.HEAVY_RAIN, WeatherType.VIOLENT_RAIN_SHOWER, WeatherType.THUNDERSTORM, WeatherType.STRONG_THUNDERSTORM]
-    ]
-    assert signals == [1.0, 1.0, 1.0, 1.0]
 
 
 @pytest.mark.parametrize(
@@ -486,33 +620,8 @@ def test_thunderstorm_rain_scene_receives_weather_budget_alongside_established_w
     context.weather.type = weather_type
     for _ in range(600):
         result = selector.select(context)
-    assert result.variable_budgets[ContextVariable.WEATHER] == pytest.approx(1.0 / 3.0)
-    assert result.probabilities["day_work"] > result.probabilities["rain"] > 0
-
-
-def test_rain_strength_follows_weather_severity_and_saturates_at_one() -> None:
-    policy = WeatherPolicy(WeatherPolicyConfig())
-    results = [
-        fits(
-            policy.evaluate(Context(weather=WeatherData(type=weather_type))),
-            SemanticItem.RAIN,
-            SemanticItem.SNOW,
-        )
-        for weather_type in [WeatherType.LIGHT_RAIN, WeatherType.RAIN, WeatherType.HEAVY_RAIN, WeatherType.VIOLENT_RAIN_SHOWER]
-    ]
-    strengths = [result["rain"] for result in results]
-    assert strengths == [0.96, 1.0, 1.0, 1.0]
-    assert all(result["snow"] == 0 for result in results)
-
-
-def test_snow_strength_increases_without_inventing_rain() -> None:
-    policy = WeatherPolicy(WeatherPolicyConfig())
-    weather_items = (SemanticItem.RAIN, SemanticItem.SNOW)
-    light = fits(policy.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_SNOW))), *weather_items)
-    ordinary = fits(policy.evaluate(Context(weather=WeatherData(type=WeatherType.SNOW))), *weather_items)
-    heavy = fits(policy.evaluate(Context(weather=WeatherData(type=WeatherType.HEAVY_SNOW))), *weather_items)
-    assert (light["snow"], ordinary["snow"], heavy["snow"]) == (0.92, 1.0, 1.0)
-    assert light["rain"] == ordinary["rain"] == heavy["rain"] == 0
+    assert result.variable_budgets[ContextVariable.WEATHER] > result.variable_budgets[ContextVariable.TIME] > 0.0
+    assert result.probabilities["day_work"] > result.probabilities["rain"] > 0.0
 
 
 @pytest.mark.parametrize(
@@ -626,3 +735,108 @@ def test_overcast_suppresses_clear_work_and_rain_work_even_when_activity_has_pri
     assert result.scene_compat["day_leisure"] == pytest.approx(0.75)
     assert result.probabilities["night_work"] > result.probabilities["day_work"] > result.probabilities["rain"] > 0
     assert result.probabilities["day_leisure"] == pytest.approx(result.probabilities["rain"])
+
+
+def test_weather_habituation_stays_fresh_early_then_softens_and_stabilizes_next_day() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    policy = WeatherPolicy(WeatherPolicyConfig())
+
+    fresh = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(SemanticItem.RAIN)
+    still_fresh = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=4)).signal_for(SemanticItem.RAIN)
+    half_day = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=12)).signal_for(SemanticItem.RAIN)
+    next_day = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=24)).signal_for(SemanticItem.RAIN)
+    later = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=36)).signal_for(SemanticItem.RAIN)
+
+    assert fresh.fit == still_fresh.fit == half_day.fit == next_day.fit == later.fit == 1.0
+    assert fresh.claim == pytest.approx(still_fresh.claim)
+    assert 0.0 < next_day.claim < half_day.claim < still_fresh.claim
+    assert later.claim == pytest.approx(next_day.claim)
+
+
+def test_weather_habituation_softens_light_drizzle_proportionally_more_than_heavy_rain() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    drizzle = WeatherPolicy(WeatherPolicyConfig())
+    heavy = WeatherPolicy(WeatherPolicyConfig())
+
+    d_fresh = drizzle.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(SemanticItem.RAIN).claim
+    d_aged = drizzle.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=24)).signal_for(SemanticItem.RAIN).claim
+    h_fresh = heavy.evaluate(weather_observation(WeatherType.HEAVY_RAIN, base=base, hours=0)).signal_for(SemanticItem.RAIN).claim
+    h_aged = heavy.evaluate(weather_observation(WeatherType.HEAVY_RAIN, base=base, hours=24)).signal_for(SemanticItem.RAIN).claim
+
+    assert (d_aged / d_fresh) < (h_aged / h_fresh) < 1.0
+
+
+def test_weather_habituation_refreshes_on_upgrade_without_ping_pong_reset() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    fresh_drizzle = (
+        WeatherPolicy(WeatherPolicyConfig()).evaluate(weather_observation(WeatherType.DRIZZLE, base=base, hours=0)).signal_for(SemanticItem.RAIN)
+    )
+    policy = WeatherPolicy(WeatherPolicyConfig())
+
+    policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+    policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=24))
+    upgraded = policy.evaluate(weather_observation(WeatherType.DRIZZLE, base=base, hours=24.5)).signal_for(SemanticItem.RAIN)
+    assert upgraded.claim == pytest.approx(fresh_drizzle.claim)
+
+    policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=36))
+    bounced = policy.evaluate(weather_observation(WeatherType.DRIZZLE, base=base, hours=48.5)).signal_for(SemanticItem.RAIN)
+    assert bounced.claim < fresh_drizzle.claim
+
+
+def test_weather_habituation_survives_brief_dry_fog_and_missing_observations() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    fresh = (
+        WeatherPolicy(WeatherPolicyConfig())
+        .evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+        .signal_for(SemanticItem.RAIN)
+    )
+    policy = WeatherPolicy(WeatherPolicyConfig())
+
+    policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+    policy.evaluate(weather_observation(WeatherType.OVERCAST, base=base, hours=2))
+    policy.evaluate(weather_observation(WeatherType.FOG, base=base, hours=5))
+    policy.evaluate(weather_observation(None, base=base, hours=6))
+    resumed = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=7)).signal_for(SemanticItem.RAIN)
+    assert resumed.claim < fresh.claim
+
+
+def test_weather_habituation_resets_after_sustained_dry_weather() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    fresh = (
+        WeatherPolicy(WeatherPolicyConfig())
+        .evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+        .signal_for(SemanticItem.RAIN)
+    )
+    policy = WeatherPolicy(WeatherPolicyConfig())
+
+    policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+    policy.evaluate(weather_observation(WeatherType.CLEAR, base=base, hours=10))
+    policy.evaluate(weather_observation(WeatherType.OVERCAST, base=base, hours=16))
+    restarted = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=17)).signal_for(SemanticItem.RAIN)
+    assert restarted.claim == pytest.approx(fresh.claim)
+
+
+def test_weather_habituation_preserves_streak_across_overnight_state_transfer() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    policy = WeatherPolicy(WeatherPolicyConfig())
+    policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+    before = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=7)).signal_for(SemanticItem.RAIN)
+
+    restored = WeatherPolicy(WeatherPolicyConfig())
+    restored.import_state(policy.export_state())
+    after = restored.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=19)).signal_for(SemanticItem.RAIN)
+    assert 0.0 < after.claim < before.claim
+
+
+def test_weather_habituation_resets_after_long_unobserved_gap() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    fresh = (
+        WeatherPolicy(WeatherPolicyConfig())
+        .evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+        .signal_for(SemanticItem.RAIN)
+    )
+    policy = WeatherPolicy(WeatherPolicyConfig())
+    policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+
+    after_gap = policy.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=25)).signal_for(SemanticItem.RAIN)
+    assert after_gap.claim == pytest.approx(fresh.claim)

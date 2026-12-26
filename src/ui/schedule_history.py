@@ -90,7 +90,8 @@ class ActivityDetailsDto(ExportDto):
     match_source: str
     matched_rule: str | None
     matched_tag: str | None
-    observation_counts: dict[str, int]
+    intent: float
+    belief: float
 
 
 class TimeSnapshotDto(ExportDto):
@@ -289,7 +290,8 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
                     match_source=activity_details.match_source,
                     matched_rule=activity_details.matched_rule,
                     matched_tag=activity_details.matched_tag,
-                    observation_counts=activity_details.observation_counts,
+                    intent=_round_float(activity_details.intent),
+                    belief=_round_float(activity_details.belief),
                 )
                 if activity_details is not None
                 else None

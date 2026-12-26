@@ -98,7 +98,8 @@ def _rejected_manual_apply() -> TickTrace:
                             matched_tag="work",
                             process="code.exe",
                             window_title="Secret Window",
-                            observation_counts={"work": 400, "other": 200},
+                            intent=0.92,
+                            belief=0.88,
                         ),
                     ),
                     ContextVariable.TIME: PolicyOutput(
@@ -311,12 +312,13 @@ def test_export_flattens_ticks_removes_redundancy_and_disambiguates_active_scene
         "match_source": "process",
         "matched_rule": "code",
         "matched_tag": "work",
-        "observation_counts": {"work": 400, "other": 200},
+        "intent": 0.92,
+        "belief": 0.88,
     }
     assert think["time"] == {"hour": 12.5, "virtual_hour": 6.5, "day_start_hour": 6.0, "night_start_hour": 18.0}
     assert think["signals"]["activity"] == {"work": {"fit": 0.9, "claim": 0.9}}
     assert think["signals"]["time"] == {"day": {"fit": 0.8, "claim": 0.8}}
-    assert think["signals"]["weather"]["rain"] == {"fit": 1.0, "claim": 1.0}
+    assert think["signals"]["weather"]["rain"] == {"fit": 1.0, "claim": 0.8}
     assert think["selection"] == {
         "reason": "cascade",
         "variable_budgets": {"weather": 0.75, "activity": 0.25},

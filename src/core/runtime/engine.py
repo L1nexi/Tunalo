@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from configurations.runtime_models import SchedulerConfig
 from core.models.context import ContextManager
 from core.models.scene import SceneBinding
 from core.models.scheduling import ScheduleResult
+from core.models.selection import ContextVariable
 from core.policies import ActivityPolicy, Policy, SeasonPolicy, TimePolicy, WeatherPolicy
 from core.runtime.actuator import Actuator
 from core.runtime.controller import Controller
@@ -15,6 +18,7 @@ from core.runtime.executor import WEExecutor
 from core.runtime.selector import Selector
 from core.runtime.we_config import WEConfigProber
 from core.sensors import SENSOR_REGISTRY
+from core.state.persisted import PersistedState
 
 logger = logging.getLogger("Tunalo.Runtime")
 
@@ -70,6 +74,25 @@ class Engine:
         self.controller = replacement.controller
         self.we_config_prober = replacement.we_config_prober
         self.config = replacement.config
+
+    def export_persisted_state(self) -> dict[str, Any]:
+        weather = self.selector.export_state().get(ContextVariable.WEATHER.value, {})
+        return {"weather": weather} if weather else {}
+
+    def import_persisted_state(self, state: Mapping[str, Any]) -> None:
+        weather = state.get("weather")
+        if isinstance(weather, dict):
+            self.selector.import_state({ContextVariable.WEATHER.value: weather})
+
+    def save_persisted_state(self) -> None:
+        persisted = PersistedState.load()
+        persisted.engine = self.export_persisted_state()
+        persisted.save()
+
+    def restore_persisted_state(self) -> None:
+        persisted = PersistedState.load()
+        if persisted.engine:
+            self.import_persisted_state(persisted.engine)
 
     def schedule(
         self,

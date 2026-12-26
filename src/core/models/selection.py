@@ -48,7 +48,8 @@ class ActivityDetails:
     matched_tag: str | None = None
     window_title: str = ""
     process: str = ""
-    observation_counts: dict[str, int] = field(default_factory=dict)
+    intent: float = 0.0
+    belief: float = 0.0
 
 
 @dataclass

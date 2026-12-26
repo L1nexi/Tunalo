@@ -6,8 +6,8 @@ import time
 from configurations.runtime_models import TimePolicyConfig
 from core.math_utils import mirrored_phase, periodic_salience
 from core.models.context import Context
-from core.models.selection import ContextVariable, PolicyOutput, SemanticItem, TimeDetails
-from core.policies.base import Policy, salience_to_items
+from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, SemanticItem, TimeDetails
+from core.policies.base import Policy
 
 logger = logging.getLogger("Tunalo.Policy")
 
@@ -32,6 +32,14 @@ class TimePolicy(Policy):
 
     _TAG_ORDER = (SemanticItem.DAWN, SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.NIGHT)
     _VIRTUAL_PEAKS = [0.0, 6.0, 12.0, 18.0]
+    _PHASE_GAMMA = 3.0
+    _NEGATIVE_FULL_EXCLUSION = 0.5
+    _CLAIM_CAPS: dict[SemanticItem, float] = {
+        SemanticItem.DAWN: 0.85,
+        SemanticItem.DAY: 0.75,
+        SemanticItem.SUNSET: 0.85,
+        SemanticItem.NIGHT: 0.75,
+    }
 
     @staticmethod
     def _warp_time(hour: float, peaks: dict[str, float]) -> float:
@@ -46,7 +54,7 @@ class TimePolicy(Policy):
                 v_a = TimePolicy._VIRTUAL_PEAKS[i]
                 progress = pos / seg
                 # 进入白天、夜晚时使用镜像幂映射，离开时使用正向幂映射。
-                phase = mirrored_phase(progress, reverse=i % 2 == 0)
+                phase = mirrored_phase(progress, phase_gamma=TimePolicy._PHASE_GAMMA, reverse=i % 2 == 0)
                 return (v_a + phase * 6.0) % 24
         return 0.0
 
@@ -86,7 +94,11 @@ class TimePolicy(Policy):
             peaks=self._peaks.copy(),
         )
 
-        salience = {
-            item: periodic_salience(t_virtual, peak, 24, alpha=self._activation_alpha) for item, peak in zip(self._TAG_ORDER, self._VIRTUAL_PEAKS)
-        }
-        return PolicyOutput(variable=self.variable, items=salience_to_items(salience), details=details)
+        items: dict[SemanticItem, ItemSignal] = {}
+        for item, peak in zip(self._TAG_ORDER, self._VIRTUAL_PEAKS):
+            phase = periodic_salience(t_virtual, peak, 24, alpha=self._activation_alpha)
+            if phase > 0.0:
+                items[item] = ItemSignal(fit=phase, claim=self._CLAIM_CAPS[item] * phase)
+            elif phase < 0.0:
+                items[item] = ItemSignal(fit=-min(1.0, -phase / self._NEGATIVE_FULL_EXCLUSION), claim=0.0)
+        return PolicyOutput(variable=self.variable, items=items, details=details)

@@ -7,6 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import datetime, timedelta
 from pathlib import Path
 from queue import Queue
 from typing import TextIO
@@ -19,6 +20,7 @@ from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
 from configurations.runtime_models import PoliciesConfig, SceneConfig, SchedulerConfig, WeatherPolicyConfig
 from core.models.association import Association
+from core.models.context import Context, WeatherData
 from core.models.scheduling import FactualPlaylistStatus
 from core.models.selection import ContextVariable, SemanticItem
 from core.models.trace import TickTrace
@@ -277,9 +279,35 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
 
 
 def test_stop_with_timeout_records_reason_once_even_when_worker_is_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable = tmp_path / "wallpaper64.exe"
+    executable.touch()
+    (tmp_path / "config.json").write_text(
+        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["one"]}]}}}),
+        encoding="utf-8",
+    )
+    initial = Profile.model_validate(
+        {
+            "wallpaper_engine_path": str(executable),
+            "weather": {"location": {"latitude": 31, "longitude": 121}},
+            "scenes": {"work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"}},
+        }
+    )
+    ProfileStore(str(tmp_path)).commit(initial)
+    config_store = ConfigStore(str(tmp_path))
+    config_store.load_initial_profile()
+
+    def open_state(_path: str, mode: str = "r", *, encoding: str | None = None) -> TextIO:
+        return open(tmp_path / "state.json", mode, encoding=encoding)
+
+    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
+    monkeypatch.setattr(
+        "core.sensors.weather.fetch_weather",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
+    )
+
     event_logger = JsonlEventLogger(str(tmp_path), session_id="shutdown01")
-    scheduler = Scheduler(ConfigStore(str(tmp_path)), event_logger, app_version="1.2.3")
-    monkeypatch.setattr("core.state.persisted.open", lambda *_args, **_kwargs: open(tmp_path / "state.json", "w", encoding="utf-8"), raising=False)
+    scheduler = Scheduler(config_store, event_logger, app_version="1.2.3")
+    scheduler.initialize()
 
     release = threading.Event()
     worker = threading.Thread(target=release.wait, args=(5.0,), daemon=True)
@@ -379,3 +407,57 @@ def test_scheduler_rebuilds_fresh_engine_when_replacement_migration_fails(
     records = [json.loads(line) for line in next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8").splitlines()]
     assert [record["type"] for record in records] == ["start", "profile_updated", "stop"]
     assert records[1]["data"]["config"]["scenes"]["work"]["playlist"] == "NEW"
+
+
+def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable = tmp_path / "wallpaper64.exe"
+    executable.touch()
+    (tmp_path / "config.json").write_text(
+        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "RAIN", "items": ["one"]}, {"name": "WORK", "items": ["two"]}]}}}),
+        encoding="utf-8",
+    )
+    initial = Profile.model_validate(
+        {
+            "wallpaper_engine_path": str(executable),
+            "weather": {"location": {"latitude": 31, "longitude": 121}},
+            "scenes": {
+                "rain": {"name": "雨天", "associations": {"weather": ["rain"]}, "playlist": "RAIN"},
+                "work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"},
+            },
+        }
+    )
+    ProfileStore(str(tmp_path)).commit(initial)
+    manager = ConfigStore(str(tmp_path))
+    manager.load_initial_profile()
+    state_file = tmp_path / "state.json"
+
+    def open_state(_path: str, mode: str = "r", *, encoding: str | None = None) -> TextIO:
+        return open(state_file, mode, encoding=encoding)
+
+    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
+    monkeypatch.setattr(
+        "core.sensors.weather.fetch_weather",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
+    )
+
+    base = datetime(2026, 12, 18, 9, 0)
+
+    def drizzle_at(hours: float) -> Context:
+        return Context(time=(base + timedelta(hours=hours)).timetuple(), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
+
+    event_logger = JsonlEventLogger(str(tmp_path), session_id="weather00001")
+    first = Scheduler(manager, event_logger, app_version="1.2.3")
+    first.initialize()
+    fresh_claim = first.engine.selector.select(drizzle_at(0)).policy_outputs[ContextVariable.WEATHER].signal_for(SemanticItem.RAIN).claim
+    aged_claim = first.engine.selector.select(drizzle_at(12)).policy_outputs[ContextVariable.WEATHER].signal_for(SemanticItem.RAIN).claim
+    first.engine.save_persisted_state()
+
+    first.pause(60)
+    first.resume()
+
+    restored = Scheduler(manager, event_logger, app_version="1.2.3")
+    restored.initialize()
+    restored_claim = restored.engine.selector.select(drizzle_at(19)).policy_outputs[ContextVariable.WEATHER].signal_for(SemanticItem.RAIN).claim
+
+    assert not restored.paused
+    assert 0.0 < restored_claim < aged_claim < fresh_claim

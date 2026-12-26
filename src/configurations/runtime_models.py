@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Any, Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from core.models.association import Association
 from core.models.selection import ContextVariable
-
-FinitePositive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 
 class SceneConfig(BaseModel):
@@ -45,7 +43,6 @@ class BasePolicyConfig(BaseModel):
 
 
 class ActivityPolicyConfig(BasePolicyConfig):
-    age_scale: FinitePositive = 300.0
     matchers: list[ActivityMatcherConfig] = Field(default_factory=list)
 
 
@@ -124,7 +121,6 @@ class SchedulerConfig(BaseModel):
             "timing": self.timing.model_dump(mode="json"),
             "disturbance": self.disturbance.model_dump(mode="json"),
             "activity": {
-                "age_scale": self.policies.activity.age_scale,
                 "matcher_count": len(self.policies.activity.matchers),
                 "work_matcher_count": sum(1 for matcher in self.policies.activity.matchers if matcher.tag == "work"),
                 "leisure_matcher_count": sum(1 for matcher in self.policies.activity.matchers if matcher.tag == "leisure"),

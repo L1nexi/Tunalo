@@ -82,7 +82,10 @@ class SchedulerState:
         return trace
 
     def save(self) -> None:
-        PersistedState(paused=self.paused, pause_until=self.pause_until).save()
+        persisted = PersistedState.load()
+        persisted.paused = self.paused
+        persisted.pause_until = self.pause_until
+        persisted.save()
 
     def restore_persisted_state(self) -> None:
         state = PersistedState.load()

@@ -3,10 +3,12 @@ from __future__ import annotations
 from configurations.runtime_models import SeasonPolicyConfig
 from core.math_utils import periodic_salience
 from core.models.context import Context
-from core.models.selection import ContextVariable, PolicyOutput, SeasonDetails, SemanticItem
-from core.policies.base import Policy, salience_to_items
+from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, SeasonDetails, SemanticItem
+from core.policies.base import Policy
 
 _SEASON_ITEMS = (SemanticItem.SPRING, SemanticItem.SUMMER, SemanticItem.AUTUMN, SemanticItem.WINTER)
+_CLAIM_CAP = 0.4
+_NEGATIVE_FULL_EXCLUSION = 0.5
 
 
 class SeasonPolicy(Policy):
@@ -18,18 +20,21 @@ class SeasonPolicy(Policy):
         self._activation_alpha = config.activation_alpha
 
     def evaluate(self, context: Context) -> PolicyOutput:
-        salience = {
-            item: periodic_salience(
+        items: dict[SemanticItem, ItemSignal] = {}
+        for item in _SEASON_ITEMS:
+            phase = periodic_salience(
                 context.time.tm_yday,
                 self._peaks[item],
                 365,
                 plateau_half_width=self._half_width,
                 alpha=self._activation_alpha,
             )
-            for item in _SEASON_ITEMS
-        }
+            if phase > 0.0:
+                items[item] = ItemSignal(fit=phase, claim=_CLAIM_CAP * phase)
+            elif phase < 0.0:
+                items[item] = ItemSignal(fit=-min(1.0, -phase / _NEGATIVE_FULL_EXCLUSION), claim=0.0)
         return PolicyOutput(
             variable=self.variable,
-            items=salience_to_items(salience),
+            items=items,
             details=SeasonDetails(day_of_year=context.time.tm_yday, peaks=self._peaks.copy()),
         )

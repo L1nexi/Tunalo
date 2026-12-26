@@ -128,4 +128,5 @@ class Selector:
 
     def import_state(self, state: dict[str, dict[str, Any]]) -> None:
         for policy in self.policies:
-            policy.import_state(state[policy.variable.value])
+            if (policy_state := state.get(policy.variable.value)) is not None:
+                policy.import_state(policy_state)

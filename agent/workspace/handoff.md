@@ -22,14 +22,19 @@
   - `src/core/state/action_events.py` 与 `src/ui/schedule_history.py`：输出 `signals` 与 `suppressed_scenes`，移除 `selected_tier` / `sources`，按 `ContextVariable` 取回强类型 `PolicyDetails`。
   - `tests/core/test_selection_model.py` 按规格第 5 节全部不变量重写，并移除内部防御校验测试（`_ITEM_VAR` 由 `VARIABLE_SEMANTIC_ITEMS` 推导）；相关单测已同步适配。
 
+- **阶段 B（四个 Policy 迁移）已完成**：
+  - `src/core/policies/season.py`：原生 `(fit, claim)`（`claim_cap = 0.4`，`neg_full = 0.5`）。
+  - `src/core/policies/time.py`：原生 `(fit, claim)`（`phase_gamma = 3.0`，`day/night = 0.75`，`dawn/sunset = 0.85`，`neg_full = 0.5`）。
+  - `src/core/policies/weather.py`：原生 `(fit, claim)`（所有降水 `fit = 1.0`、`clear = -1.0`、`cloudy = -0.25`，`0–4h` 鲜活、`4–24h` 钝化至 `0.4 + 0.6 * base_claim`，`peak_claim +0.15` 升级刷新，`6h` 放晴 / `24h` 断档重置），由 `Engine` 托管到 `state.json` 的 `engine` 段跨重启延续（与 `SchedulerState` 暂停生命周期状态分离）。
+  - `src/core/policies/activity.py`：二阶临界阻尼惯性滤波（`tau_active = 65s`，`OTHER`/离座线性 `decay = 600s`，`claim_cap = 0.80`，`neg_full = 0.50`，`UNATTENDED_IDLE_SECONDS = 900s`），已移除旧 600 槽 `_history` / `observation_counts`、`salience_to_items` 与 `ActivityPolicyConfig.age_scale`，`ActivityDetails` 改为记录 `intent` / `belief`。
+
 ### 仍在推进的工作
 
-1. **阶段 B**：逐个确认并实现 `SeasonPolicy`、`TimePolicy`、`WeatherPolicy`、`ActivityPolicy` 的领域逻辑，同时移除过渡期 `salience_to_items`。
-2. **阶段 C**：适配 `tools/tuning/`（含 `tests/tools/test_tuning.py`），沉淀真实日志离线回放验证入口，跑通双机两周真实日志对比核验后更新 `CONTEXT.md`、`AGENTS.md`、`CHANGELOG.md` 并归档规格。
+1. **阶段 C**：适配 `tools/tuning/`（含 `tests/tools/test_tuning.py`），沉淀真实日志离线回放验证入口，跑通双机两周真实日志对比核验后更新 `CONTEXT.md`、`AGENTS.md`、`CHANGELOG.md` 并归档规格。
 
 ## 本轮验证
 
-- `.\.venv\Scripts\python.exe -m pytest -q`：`411 passed, 14 deselected`（`tuning` 标记按 `pytest.ini` 默认跳过，待阶段 C 适配）。
+- `.\.venv\Scripts\python.exe -m pytest -q`：`425 passed, 14 deselected`（`tuning` 标记按 `pytest.ini` 默认跳过，待阶段 C 适配）。
 - `.\.venv\Scripts\python.exe -m ruff check src tests`：`All checks passed!`
 - `.\.venv\Scripts\python.exe -m ruff format --check src tests`：`107 files already formatted`
 

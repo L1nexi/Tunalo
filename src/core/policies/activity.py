@@ -2,17 +2,15 @@ from __future__ import annotations
 
 import math
 import re
-from collections import Counter, deque
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from configurations.runtime_models import ActivityPolicyConfig
-from core.math_utils import time_decaying_activation
 from core.models.activity_target import normalize_match_text, normalize_process_name
 from core.models.context import Context
-from core.models.selection import ActivityDetails, ContextVariable, PolicyOutput, SemanticItem
-from core.policies.base import Policy, salience_to_items
+from core.models.selection import ActivityDetails, ContextVariable, ItemSignal, PolicyOutput, SemanticItem
+from core.policies.base import Policy
 
 _MATCH_SOURCE_PRIORITY = {
     "process": 0,
@@ -32,11 +30,20 @@ class ActivityKind(StrEnum):
     OTHER = "other"
 
 
-# 每个类别明确指定支持项和反向项；OTHER 没有方向证据，但仍占据窗口槽位。
-_ACTIVITY_RELATIONS: dict[ActivityKind, tuple[SemanticItem, SemanticItem]] = {
-    ActivityKind.WORK: (SemanticItem.WORK, SemanticItem.LEISURE),
-    ActivityKind.LEISURE: (SemanticItem.LEISURE, SemanticItem.WORK),
-}
+_TAU_ACTIVE = 65.0
+_ALPHA_ACTIVE = 1.0 - math.exp(-1.0 / _TAU_ACTIVE)
+_DECAY_SECONDS = 600.0
+_DECAY_STEP = 1.0 / _DECAY_SECONDS
+_CLAIM_CAP = 0.80
+_NEGATIVE_FULL_EXCLUSION = 0.50
+
+
+def _decay_toward_zero(value: float, step: float) -> float:
+    if value > 0.0:
+        return max(0.0, value - step)
+    if value < 0.0:
+        return min(0.0, value + step)
+    return 0.0
 
 
 @dataclass(frozen=True)
@@ -68,7 +75,6 @@ class CompiledActivityMatcher:
 
 class ActivityPolicy(Policy):
     variable: ContextVariable = ContextVariable.ACTIVITY
-    WINDOW_SIZE = 600
     UNATTENDED_IDLE_SECONDS: float = 900.0
 
     def __init__(self, config: ActivityPolicyConfig) -> None:
@@ -96,26 +102,40 @@ class ActivityPolicy(Policy):
                 )
             )
 
-        self._history: deque[ActivityKind] = deque(maxlen=self.WINDOW_SIZE)
-        self._weights = tuple(time_decaying_activation(age, scale=config.age_scale) for age in range(self.WINDOW_SIZE))
-        self._denominator = math.fsum(self._weights)
+        self._intent: float = 0.0
+        self._belief: float = 0.0
 
     def evaluate(self, context: Context) -> PolicyOutput:
         activity, details = self._classify_window(context)
-        self._history.appendleft(activity)
-        details.observation_counts = {observed.value: count for observed, count in Counter(self._history).items()}
-        return PolicyOutput(variable=self.variable, items=salience_to_items(self._build_salience()), details=details)
+        if activity is ActivityKind.WORK:
+            self._step_active(1.0)
+        elif activity is ActivityKind.LEISURE:
+            self._step_active(-1.0)
+        else:
+            self._intent = _decay_toward_zero(self._intent, _DECAY_STEP)
+            self._belief = _decay_toward_zero(self._belief, _DECAY_STEP)
+        details.intent = self._intent
+        details.belief = self._belief
+        return PolicyOutput(variable=self.variable, items=self._build_items(), details=details)
 
-    def _build_salience(self) -> dict[SemanticItem, float]:
-        items = (SemanticItem.WORK, SemanticItem.LEISURE)
-        support = {item: 0.0 for item in items}
-        opposition = {item: 0.0 for item in items}
-        for activity, (supported_item, opposed_item) in _ACTIVITY_RELATIONS.items():
-            evidence = math.fsum(weight for weight, observed in zip(self._weights, self._history) if observed == activity)
-            support[supported_item] = evidence
-            opposition[opposed_item] = evidence
+    def _step_active(self, target: float) -> None:
+        self._intent += _ALPHA_ACTIVE * (target - self._intent)
+        self._belief += _ALPHA_ACTIVE * (self._intent - self._belief)
 
-        return {item: (support[item] - opposition[item]) / self._denominator for item in items}
+    def _build_items(self) -> dict[SemanticItem, ItemSignal]:
+        if self._belief > 0.0:
+            magnitude = self._belief
+            return {
+                SemanticItem.WORK: ItemSignal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
+                SemanticItem.LEISURE: ItemSignal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
+            }
+        if self._belief < 0.0:
+            magnitude = -self._belief
+            return {
+                SemanticItem.LEISURE: ItemSignal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
+                SemanticItem.WORK: ItemSignal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
+            }
+        return {}
 
     def _classify_window(
         self,
@@ -185,7 +205,8 @@ class ActivityPolicy(Policy):
         return pattern in observed
 
     def export_state(self) -> dict[str, Any]:
-        return {"observations": list(self._history)}
+        return {"intent": self._intent, "belief": self._belief}
 
     def import_state(self, state: dict[str, Any]) -> None:
-        self._history = deque(state["observations"], maxlen=self.WINDOW_SIZE)
+        self._intent = float(state.get("intent", 0.0))
+        self._belief = float(state.get("belief", 0.0))
