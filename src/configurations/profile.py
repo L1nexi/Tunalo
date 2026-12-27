@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
-from configurations.situation_field import SituationField
 from core.models.activity_target import normalize_match_text, normalize_process_name
-from core.models.selection import Dimension
+from core.models.selection import Activity, Dimension, Season, TimeOfDay, Weather
 
 
 class ProfileModel(BaseModel):
@@ -17,9 +16,37 @@ NonEmptyText = Annotated[str, Field(min_length=1)]
 PROFILE_VERSION: Literal[5] = 5
 
 
+class SituationProfile(ProfileModel):
+    season: list[Season] = Field(default_factory=list, min_length=1)
+    time: list[TimeOfDay] = Field(default_factory=list, min_length=1)
+    weather: list[Weather] = Field(default_factory=list, min_length=1)
+    activity: list[Activity] = Field(default_factory=list, min_length=1)
+
+    @model_validator(mode="after")
+    def normalize_and_require_cues(self) -> Self:
+        """Raise ValueError when no cues are provided in any dimension."""
+        self.season = sorted(set(self.season))
+        self.time = sorted(set(self.time))
+        self.weather = sorted(set(self.weather))
+        self.activity = sorted(set(self.activity))
+        if not (self.season or self.time or self.weather or self.activity):
+            raise ValueError("situation must contain at least one cue")
+        return self
+
+    @model_serializer(mode="plain")
+    def serialize_non_empty(self) -> dict[str, list[str]]:
+        groups = (
+            ("season", self.season),
+            ("time", self.time),
+            ("weather", self.weather),
+            ("activity", self.activity),
+        )
+        return {name: [cue.value for cue in cues] for name, cues in groups if cues}
+
+
 class SceneProfile(ProfileModel):
     name: NonEmptyText
-    situation: SituationField
+    situation: SituationProfile
     playlist: NonEmptyText
 
 

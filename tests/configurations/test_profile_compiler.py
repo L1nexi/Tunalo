@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from configurations.profile import Profile
+from configurations.profile import Profile, SceneProfile, SituationProfile
 from configurations.profile_compiler import ProfileCompiler
 from configurations.profile_store import ProfileStore
 from core.evaluators import ActivityEvaluator, SeasonEvaluator, TimeEvaluator, WeatherEvaluator
 from core.models.context import Context, WeatherData, WindowData
-from core.models.selection import Activity, Dimension, DimensionEvaluation, Signal, TimeOfDay, Weather
+from core.models.selection import Activity, Dimension, DimensionEvaluation, Season, Signal, TimeOfDay, Weather
+from core.models.situation import Situation
 from core.models.weather import WeatherType
 from core.runtime.selector import Selector
 
@@ -172,3 +174,60 @@ def test_absent_or_empty_activity_rules_classify_nothing_after_reload(tmp_path: 
         activity_eval = result.evaluations[Dimension.ACTIVITY]
         assert activity_eval.signal_for(Activity.WORK).fit == 0
         assert activity_eval.signal_for(Activity.LEISURE).fit == 0
+
+
+@pytest.mark.parametrize(
+    "raw_situation",
+    [
+        {"weather": ["snow", "rain", "rain"], "season": ["winter"]},
+        {Dimension.SEASON: frozenset({Season.WINTER}), Dimension.WEATHER: frozenset({Weather.RAIN, Weather.SNOW})},
+    ],
+)
+def test_scene_profile_accepts_and_deduplicates_grouped_cues(raw_situation: object) -> None:
+    scene = SceneProfile.model_validate({"name": "Winter rain or snow", "playlist": "Winter", "situation": raw_situation})
+
+    assert scene.situation == SituationProfile(season=[Season.WINTER], weather=[Weather.RAIN, Weather.SNOW])
+    assert scene.playlist == "Winter"
+
+
+@pytest.mark.parametrize(
+    "raw_situation",
+    [
+        {},
+        {"weather": []},
+        {"weather": "rain"},
+        {"weather": ["rain"], "season": []},
+        {"weather": ["rain"], "season": None},
+        {"weather": ["rain", "unknown"]},
+        {"weather": ["rain", None]},
+        {"unknown": ["rain"]},
+        {"season": ["rain"]},
+        {"weather": ["rain", "winter"]},
+        ["winter", "rain", "snow"],
+    ],
+)
+def test_scene_profile_rejects_empty_null_or_invalid_situations(raw_situation: object) -> None:
+    with pytest.raises(ValidationError):
+        SceneProfile.model_validate({"name": "Winter rain or snow", "playlist": "Winter", "situation": raw_situation})
+
+
+def test_scene_profile_serializes_sorted_situation_and_compiles_to_domain_situation() -> None:
+    user_profile = profile(
+        scenes={
+            "winter_precip": {
+                "name": "Winter rain or snow",
+                "playlist": "Winter",
+                "situation": {"season": ["winter"], "weather": ["snow", "rain"]},
+            }
+        }
+    )
+
+    scene_profile = user_profile.scenes["winter_precip"]
+    assert scene_profile.model_dump()["situation"] == {"season": ["winter"], "weather": ["rain", "snow"]}
+    payload = json.loads(scene_profile.model_dump_json())
+    assert payload["situation"] == {"season": ["winter"], "weather": ["rain", "snow"]}
+    assert SceneProfile.model_validate_json(json.dumps(payload)) == scene_profile
+
+    compiled = ProfileCompiler.compile(user_profile)
+    assert compiled.scenes["winter_precip"].situation == Situation(season=[Season.WINTER], weather=[Weather.RAIN, Weather.SNOW])
+    assert compiled.scenes["winter_precip"].situation.cues_for(Dimension.WEATHER) == frozenset({Weather.RAIN, Weather.SNOW})

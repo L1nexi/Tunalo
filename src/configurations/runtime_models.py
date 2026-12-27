@@ -6,15 +6,15 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
-from configurations.situation_field import SituationField
 from core.models.selection import Dimension
+from core.models.situation import Situation
 
 
 class SceneConfig(BaseModel):
     name: str = Field(min_length=1)
     model_config = ConfigDict(extra="forbid")
     playlist: str = Field(min_length=1)
-    situation: SituationField
+    situation: Situation
     item_count: int = 0
 
 

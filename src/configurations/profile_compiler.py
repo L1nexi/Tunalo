@@ -14,6 +14,7 @@ from configurations.runtime_models import (
     TimingConfig,
     WeatherEvaluatorConfig,
 )
+from core.models.situation import Situation
 
 
 class ProfileCompiler:
@@ -27,7 +28,15 @@ class ProfileCompiler:
             wallpaper_engine_path=profile.wallpaper_engine_path,
             scenes={
                 scene_id: SceneConfig(
-                    name=scene.name, playlist=scene.playlist, situation=scene.situation, item_count=item_counts.get(scene.playlist, 0)
+                    name=scene.name,
+                    playlist=scene.playlist,
+                    situation=Situation(
+                        season=scene.situation.season,
+                        time=scene.situation.time,
+                        weather=scene.situation.weather,
+                        activity=scene.situation.activity,
+                    ),
+                    item_count=item_counts.get(scene.playlist, 0),
                 )
                 for scene_id, scene in profile.scenes.items()
             },
