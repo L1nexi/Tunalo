@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
-import type { ContextVariable, Locale, PlaylistScanResult, SceneProfile, SemanticItem } from "@/api/profile"
+import type { Dimension, Locale, PlaylistScanResult, SceneProfile, SemanticItem } from "@/api/profile"
 import { Button } from "@/components/ui/button"
 import { DialogFooter } from "@/components/ui/dialog"
 import {
@@ -44,7 +44,7 @@ function updateName(value: string | number): void {
   nameEdited.value = true
 }
 
-function setItems(variable: ContextVariable, value: unknown): void {
+function setItems(variable: Dimension, value: unknown): void {
   const items = value as SemanticItem[]
   if (items.length) draft.value.associations[variable] = items
   else delete draft.value.associations[variable]

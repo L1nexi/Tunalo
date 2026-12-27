@@ -18,11 +18,11 @@ import requests
 from app.event_logger import JsonlEventLogger
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
-from configurations.runtime_models import PoliciesConfig, SceneConfig, SchedulerConfig, WeatherPolicyConfig
+from configurations.runtime_models import EvaluatorsConfig, SceneConfig, SchedulerConfig, WeatherEvaluatorConfig
 from core.models.association import Association
 from core.models.context import Context, WeatherData
 from core.models.scheduling import FactualPlaylistStatus
-from core.models.selection import ContextVariable, SemanticItem
+from core.models.selection import Dimension, SemanticItem
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.runtime.config_store import ConfigStore
@@ -137,7 +137,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
             assert first_schedule.context.weather is not None
             assert first_schedule.context.weather.last_success_at is None
             assert first_schedule.context.sun_times is not None
-            assert any(signal.fit != 0 for signal in first_schedule.selection.policy_outputs[ContextVariable.TIME].items.values())
+            assert any(signal.fit != 0 for signal in first_schedule.selection.evaluations[Dimension.TIME].signals.values())
             assert first_schedule.mode_evaluation.factual_playlist.status == FactualPlaylistStatus.NO_PLAYLIST
 
             second_command, release_second = commands.get(timeout=5)
@@ -237,7 +237,7 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
     config = SchedulerConfig(
         wallpaper_engine_path=str(executable),
         scenes={"day": SceneConfig(name="Day", playlist="DAY", associations=Association(SemanticItem.DAY))},
-        policies=PoliciesConfig(weather=WeatherPolicyConfig(lat=31.23, lon=121.47)),
+        evaluators=EvaluatorsConfig(weather=WeatherEvaluatorConfig(lat=31.23, lon=121.47)),
     )
 
     weather_threads: list[threading.Thread] = []
@@ -261,10 +261,10 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
     original = first.context.sun_times
     assert original is not None
     original_times = (original.sunrise, original.sunset)
-    assert any(signal.fit != 0 for signal in first.selection.policy_outputs[ContextVariable.TIME].items.values())
+    assert any(signal.fit != 0 for signal in first.selection.evaluations[Dimension.TIME].signals.values())
 
     updated = config.model_copy(deep=True)
-    updated.policies.weather.lon = 91.47
+    updated.evaluators.weather.lon = 91.47
     engine.install_replacement(engine.prepare_replacement(updated))
     following = engine.schedule(paused=True, manual_requested=False)
     assert following.context.weather is not None and following.context.weather.type is None
@@ -448,8 +448,8 @@ def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Pat
     event_logger = JsonlEventLogger(str(tmp_path), session_id="weather00001")
     first = Scheduler(manager, event_logger, app_version="1.2.3")
     first.initialize()
-    fresh_claim = first.engine.selector.select(drizzle_at(0)).policy_outputs[ContextVariable.WEATHER].signal_for(SemanticItem.RAIN).claim
-    aged_claim = first.engine.selector.select(drizzle_at(12)).policy_outputs[ContextVariable.WEATHER].signal_for(SemanticItem.RAIN).claim
+    fresh_claim = first.engine.selector.select(drizzle_at(0)).evaluations[Dimension.WEATHER].signal_for(SemanticItem.RAIN).claim
+    aged_claim = first.engine.selector.select(drizzle_at(12)).evaluations[Dimension.WEATHER].signal_for(SemanticItem.RAIN).claim
     first.engine.save_persisted_state()
 
     first.pause(60)
@@ -457,7 +457,7 @@ def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Pat
 
     restored = Scheduler(manager, event_logger, app_version="1.2.3")
     restored.initialize()
-    restored_claim = restored.engine.selector.select(drizzle_at(19)).policy_outputs[ContextVariable.WEATHER].signal_for(SemanticItem.RAIN).claim
+    restored_claim = restored.engine.selector.select(drizzle_at(19)).evaluations[Dimension.WEATHER].signal_for(SemanticItem.RAIN).claim
 
     assert not restored.paused
     assert 0.0 < restored_claim < aged_claim < fresh_claim

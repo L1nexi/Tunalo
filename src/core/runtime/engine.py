@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from configurations.runtime_models import SchedulerConfig
+from core.evaluators import ActivityEvaluator, Evaluator, SeasonEvaluator, TimeEvaluator, WeatherEvaluator
 from core.models.context import ContextManager
 from core.models.scene import SceneBinding
 from core.models.scheduling import ScheduleResult
-from core.models.selection import ContextVariable
-from core.policies import ActivityPolicy, Policy, SeasonPolicy, TimePolicy, WeatherPolicy
+from core.models.selection import Dimension
 from core.runtime.actuator import Actuator
 from core.runtime.controller import Controller
 from core.runtime.deduce_mode import deduce_mode
@@ -76,13 +76,13 @@ class Engine:
         self.config = replacement.config
 
     def export_persisted_state(self) -> dict[str, Any]:
-        weather = self.selector.export_state().get(ContextVariable.WEATHER.value, {})
+        weather = self.selector.export_state().get(Dimension.WEATHER.value, {})
         return {"weather": weather} if weather else {}
 
     def import_persisted_state(self, state: Mapping[str, Any]) -> None:
         weather = state.get("weather")
         if isinstance(weather, dict):
-            self.selector.import_state({ContextVariable.WEATHER.value: weather})
+            self.selector.import_state({Dimension.WEATHER.value: weather})
 
     def save_persisted_state(self) -> None:
         persisted = PersistedState.load()
@@ -131,15 +131,15 @@ class Engine:
         for sensor_cls in SENSOR_REGISTRY:
             context_manager.register_sensor(sensor_cls.create(config))
 
-        policies: list[Policy] = [
-            ActivityPolicy(config.policies.activity),
-            TimePolicy(config.policies.time),
-            SeasonPolicy(config.policies.season),
-            WeatherPolicy(config.policies.weather),
+        evaluators: list[Evaluator] = [
+            ActivityEvaluator(config.evaluators.activity),
+            TimeEvaluator(config.evaluators.time),
+            SeasonEvaluator(config.evaluators.season),
+            WeatherEvaluator(config.evaluators.weather),
         ]
 
         scene_associations = {scene_id: scene.associations for scene_id, scene in config.scenes.items()}
-        selector = Selector(scene_associations, policies, config.matching)
+        selector = Selector(scene_associations, evaluators, config.matching)
         controller = Controller(config.timing, config.disturbance, scene_associations)
         scene_bindings = {scene_id: SceneBinding(playlist=scene.playlist) for scene_id, scene in config.scenes.items()}
         actuator = Actuator(executor, scene_bindings)

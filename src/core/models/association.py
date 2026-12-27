@@ -8,13 +8,13 @@ from typing import Any
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema
 
-from core.models.selection import VARIABLE_SEMANTIC_ITEMS, ContextVariable, SemanticItem
+from core.models.selection import VARIABLE_SEMANTIC_ITEMS, Dimension, SemanticItem
 
 
 # TODO: Redesign Association and its reliance on VARIABLE_SEMANTIC_ITEMS.
 @dataclass(frozen=True, eq=False)
-class Association(Mapping[ContextVariable, frozenset[SemanticItem]]):
-    _groups: Mapping[ContextVariable, frozenset[SemanticItem]]
+class Association(Mapping[Dimension, frozenset[SemanticItem]]):
+    _groups: Mapping[Dimension, frozenset[SemanticItem]]
 
     def __deepcopy__(self, memo: dict[int, object]) -> Association:
         """Share this immutable value in Profile snapshots; mappingproxy cannot be deep-copied."""
@@ -36,7 +36,7 @@ class Association(Mapping[ContextVariable, frozenset[SemanticItem]]):
         }
         object.__setattr__(self, "_groups", MappingProxyType(groups))
 
-    def __getitem__(self, variable: ContextVariable) -> frozenset[SemanticItem]:
+    def __getitem__(self, variable: Dimension) -> frozenset[SemanticItem]:
         """Return a variable's alternatives.
 
         Raises:
@@ -44,7 +44,7 @@ class Association(Mapping[ContextVariable, frozenset[SemanticItem]]):
         """
         return self._groups[variable]
 
-    def __iter__(self) -> Iterator[ContextVariable]:
+    def __iter__(self) -> Iterator[Dimension]:
         return iter(self._groups)
 
     def __len__(self) -> int:
@@ -55,7 +55,7 @@ class Association(Mapping[ContextVariable, frozenset[SemanticItem]]):
 
     @classmethod
     def __get_pydantic_core_schema__(cls, _source_type: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
-        def from_groups(groups: dict[ContextVariable, frozenset[SemanticItem]]) -> Association:
+        def from_groups(groups: dict[Dimension, frozenset[SemanticItem]]) -> Association:
             """Build an association from validated groups.
 
             Raises:
@@ -71,7 +71,7 @@ class Association(Mapping[ContextVariable, frozenset[SemanticItem]]):
             return association
 
         groups_schema = core_schema.dict_schema(
-            keys_schema=handler.generate_schema(ContextVariable),
+            keys_schema=handler.generate_schema(Dimension),
             values_schema=core_schema.frozenset_schema(handler.generate_schema(SemanticItem), min_length=1),
             min_length=1,
         )

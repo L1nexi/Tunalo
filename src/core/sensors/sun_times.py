@@ -44,7 +44,7 @@ class SunTimesSensor(Sensor):
 
     @classmethod
     def create(cls, config: SchedulerConfig) -> SunTimesSensor | None:
-        location = config.policies.weather
+        location = config.evaluators.weather
         if location.lat is None or location.lon is None:
             return None
         return cls(location.lat, location.lon)

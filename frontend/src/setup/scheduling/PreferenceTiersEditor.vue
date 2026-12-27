@@ -2,14 +2,14 @@
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, XIcon } from "@lucide/vue"
 import { computed, nextTick, ref } from "vue"
 
-import { CONTEXT_VARIABLES } from "@/api/profile"
-import type { ContextVariable, Locale } from "@/api/profile"
+import { DIMENSIONS } from "@/api/profile"
+import type { Dimension, Locale } from "@/api/profile"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { FieldDescription, FieldError, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
-import { CONTEXT_VARIABLE_LABELS, COPY } from "@/setup/copy"
+import { COPY, DIMENSION_LABELS } from "@/setup/copy"
 import type { PreferenceLayer } from "@/setup/profile/model"
 
 const props = defineProps<{
@@ -22,24 +22,24 @@ const emit = defineEmits<{
   addLayer: []
 }>()
 const copy = computed(() => COPY[props.locale].preferences)
-const labels = computed(() => CONTEXT_VARIABLE_LABELS[props.locale])
-const draggedVariable = ref<ContextVariable | null>(null)
+const labels = computed(() => DIMENSION_LABELS[props.locale])
+const draggedVariable = ref<Dimension | null>(null)
 const dragOverZone = ref<string | null>(null)
 const dragPosition = ref({ x: 0, y: 0 })
-let pointerStart: { x: number; y: number; variable: ContextVariable } | null = null
+let pointerStart: { x: number; y: number; variable: Dimension } | null = null
 const announcement = ref("")
 const zones = computed(() => [
   ...props.layers.map((layer, index) => ({
     id: String(layer.id), label: copy.value.layer(index + 1),
-    variables: CONTEXT_VARIABLES.filter((variable) => layer.variables.includes(variable)),
+    variables: DIMENSIONS.filter((variable) => layer.variables.includes(variable)),
   })),
   {
     id: "unassigned", label: copy.value.unassigned,
-    variables: CONTEXT_VARIABLES.filter((variable) => !props.layers.some((layer) => layer.variables.includes(variable))),
+    variables: DIMENSIONS.filter((variable) => !props.layers.some((layer) => layer.variables.includes(variable))),
   },
 ])
 
-async function moveVariable(variable: ContextVariable, destination: string): Promise<void> {
+async function moveVariable(variable: Dimension, destination: string): Promise<void> {
   if (destination === "new") {
     emit("addLayer")
     await nextTick()
@@ -76,7 +76,7 @@ async function removeLayer(id: string): Promise<void> {
   document.getElementById("add-preference-layer")?.focus()
 }
 
-function startDrag(event: PointerEvent, variable: ContextVariable): void {
+function startDrag(event: PointerEvent, variable: Dimension): void {
   if (event.button !== 0) return
   pointerStart = { x: event.clientX, y: event.clientY, variable }
   const source = event.currentTarget as HTMLElement

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic_core import PydanticCustomError
 
 from core.models.association import Association
-from core.models.selection import ContextVariable
+from core.models.selection import Dimension
 
 
 class SceneConfig(BaseModel):
@@ -38,19 +38,19 @@ class ActivityMatcherConfig(BaseModel):
         return self
 
 
-class BasePolicyConfig(BaseModel):
+class BaseEvaluatorConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ActivityPolicyConfig(BasePolicyConfig):
+class ActivityEvaluatorConfig(BaseEvaluatorConfig):
     matchers: list[ActivityMatcherConfig] = Field(default_factory=list)
 
 
-class TimePolicyConfig(BasePolicyConfig):
+class TimeEvaluatorConfig(BaseEvaluatorConfig):
     activation_alpha: float = Field(2.0, gt=1, allow_inf_nan=False)
 
 
-class SeasonPolicyConfig(BasePolicyConfig):
+class SeasonEvaluatorConfig(BaseEvaluatorConfig):
     spring_peak: int = 80
     summer_peak: int = 172
     autumn_peak: int = 265
@@ -59,7 +59,7 @@ class SeasonPolicyConfig(BasePolicyConfig):
     activation_alpha: float = Field(2.0, gt=1, allow_inf_nan=False)
 
 
-class WeatherPolicyConfig(BasePolicyConfig):
+class WeatherEvaluatorConfig(BaseEvaluatorConfig):
     lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     fetch_interval: float = Field(600.0, ge=60)
@@ -75,12 +75,12 @@ class WeatherPolicyConfig(BasePolicyConfig):
         return value
 
 
-class PoliciesConfig(BaseModel):
+class EvaluatorsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    activity: ActivityPolicyConfig = Field(default_factory=ActivityPolicyConfig)
-    time: TimePolicyConfig = Field(default_factory=TimePolicyConfig)
-    season: SeasonPolicyConfig = Field(default_factory=SeasonPolicyConfig)
-    weather: WeatherPolicyConfig = Field(default_factory=WeatherPolicyConfig)
+    activity: ActivityEvaluatorConfig = Field(default_factory=ActivityEvaluatorConfig)
+    time: TimeEvaluatorConfig = Field(default_factory=TimeEvaluatorConfig)
+    season: SeasonEvaluatorConfig = Field(default_factory=SeasonEvaluatorConfig)
+    weather: WeatherEvaluatorConfig = Field(default_factory=WeatherEvaluatorConfig)
 
 
 class TimingConfig(BaseModel):
@@ -99,7 +99,7 @@ class DisturbanceConfig(BaseModel):
 
 class MatchingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    preference_tiers: list[list[ContextVariable]] = Field(default_factory=list)
+    preference_tiers: list[list[Dimension]] = Field(default_factory=list)
 
 
 class SchedulerConfig(BaseModel):
@@ -107,7 +107,7 @@ class SchedulerConfig(BaseModel):
     wallpaper_engine_path: str = ""
     scenes: dict[str, SceneConfig] = Field(default_factory=dict)
     matching: MatchingConfig = Field(default_factory=MatchingConfig)
-    policies: PoliciesConfig = Field(default_factory=PoliciesConfig)
+    evaluators: EvaluatorsConfig = Field(default_factory=EvaluatorsConfig)
     timing: TimingConfig = Field(default_factory=TimingConfig)
     disturbance: DisturbanceConfig = Field(default_factory=DisturbanceConfig)
 
@@ -121,16 +121,16 @@ class SchedulerConfig(BaseModel):
             "timing": self.timing.model_dump(mode="json"),
             "disturbance": self.disturbance.model_dump(mode="json"),
             "activity": {
-                "matcher_count": len(self.policies.activity.matchers),
-                "work_matcher_count": sum(1 for matcher in self.policies.activity.matchers if matcher.tag == "work"),
-                "leisure_matcher_count": sum(1 for matcher in self.policies.activity.matchers if matcher.tag == "leisure"),
+                "matcher_count": len(self.evaluators.activity.matchers),
+                "work_matcher_count": sum(1 for matcher in self.evaluators.activity.matchers if matcher.tag == "work"),
+                "leisure_matcher_count": sum(1 for matcher in self.evaluators.activity.matchers if matcher.tag == "leisure"),
             },
             "season": {
                 "peaks": {
-                    "spring": self.policies.season.spring_peak,
-                    "summer": self.policies.season.summer_peak,
-                    "autumn": self.policies.season.autumn_peak,
-                    "winter": self.policies.season.winter_peak,
+                    "spring": self.evaluators.season.spring_peak,
+                    "summer": self.evaluators.season.summer_peak,
+                    "autumn": self.evaluators.season.autumn_peak,
+                    "winter": self.evaluators.season.winter_peak,
                 },
             },
         }

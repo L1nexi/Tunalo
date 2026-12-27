@@ -23,7 +23,7 @@ from core.models.scheduling import (
     ScheduleResult,
     TimingEvaluation,
 )
-from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, Selection, SemanticItem
+from core.models.selection import Dimension, DimensionEvaluation, Selection, SemanticItem, Signal
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.state.action_events import ActionEventWriter
@@ -45,7 +45,7 @@ APPLIED_DETAILS = {
     "probabilities": {"rain": 0.75, "sunny": 0.0, "day_work": 0.25},
     "selection": {
         "reason": "cascade",
-        "variable_budgets": {"weather": 0.75, "activity": 0.25},
+        "dimension_budgets": {"weather": 0.75, "activity": 0.25},
         "excluded_scenes": {"sunny": ["clear"]},
         "suppressed_scenes": {"day_work": 0.75},
     },
@@ -78,21 +78,21 @@ def manual_apply(tick_id: int, *, executed: bool, error: str | None = None) -> T
             context=Context(weather=WeatherData(type=WeatherType.RAIN, last_success_at=1714790000.0, source_fingerprint=WEATHER_SOURCE)),
             selection=Selection(
                 probabilities={"rain": 0.75, "sunny": 0.0, "day_work": 0.25},
-                policy_outputs={
-                    ContextVariable.WEATHER: PolicyOutput(
-                        variable=ContextVariable.WEATHER,
-                        items={
-                            SemanticItem.RAIN: ItemSignal(fit=1.0, claim=1.0),
-                            SemanticItem.CLEAR: ItemSignal(fit=-1.0, claim=0.0),
+                evaluations={
+                    Dimension.WEATHER: DimensionEvaluation(
+                        dimension=Dimension.WEATHER,
+                        signals={
+                            SemanticItem.RAIN: Signal(fit=1.0, claim=1.0),
+                            SemanticItem.CLEAR: Signal(fit=-1.0, claim=0.0),
                         },
                     ),
-                    ContextVariable.ACTIVITY: PolicyOutput(
-                        variable=ContextVariable.ACTIVITY,
-                        items={SemanticItem.WORK: ItemSignal(fit=0.9, claim=0.9)},
+                    Dimension.ACTIVITY: DimensionEvaluation(
+                        dimension=Dimension.ACTIVITY,
+                        signals={SemanticItem.WORK: Signal(fit=0.9, claim=0.9)},
                     ),
                 },
                 reason="cascade",
-                variable_budgets={ContextVariable.WEATHER: 0.75, ContextVariable.ACTIVITY: 0.25},
+                dimension_budgets={Dimension.WEATHER: 0.75, Dimension.ACTIVITY: 0.25},
                 excluded_scenes={"sunny": frozenset({SemanticItem.CLEAR})},
                 scene_compat={"rain": 1.0, "sunny": 0.0, "day_work": 0.75},
             ),

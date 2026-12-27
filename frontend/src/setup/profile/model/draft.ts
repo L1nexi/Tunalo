@@ -1,4 +1,4 @@
-import type { ActivityProfile, ContextVariable, Locale, Profile, SceneProfile, WeatherLocationProfile } from "@/api/profile"
+import type { ActivityProfile, Dimension, Locale, Profile, SceneProfile, WeatherLocationProfile } from "@/api/profile"
 import { copyActivity } from "./activity"
 import { hasValidPreferences, normalizePreferenceTiers } from "./preferences"
 import { copyScenes, sortedScenes } from "./scenes"
@@ -17,7 +17,7 @@ export interface ProfileDraft {
   }
   scenes: Record<string, SceneProfile>
   matching: {
-    preference_tiers: ContextVariable[][]
+    preference_tiers: Dimension[][]
   }
   disturbance: {
     startup_grace_seconds: number | null

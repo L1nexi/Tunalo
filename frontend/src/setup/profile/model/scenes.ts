@@ -1,4 +1,4 @@
-import { CONTEXT_VARIABLES, type SceneProfile } from "@/api/profile"
+import { DIMENSIONS, type SceneProfile } from "@/api/profile"
 import type { ProfileDraft } from "./draft"
 
 export function playlistBindingStatus(
@@ -32,7 +32,7 @@ export function sortedScenes(scenes: ProfileDraft["scenes"]): ProfileDraft["scen
           name: scene.name,
           playlist: scene.playlist,
           associations: Object.fromEntries(
-            CONTEXT_VARIABLES.filter((variable) => scene.associations[variable]?.length).map((variable) => [
+            DIMENSIONS.filter((variable) => scene.associations[variable]?.length).map((variable) => [
               variable,
               [...scene.associations[variable]!].sort(),
             ]),

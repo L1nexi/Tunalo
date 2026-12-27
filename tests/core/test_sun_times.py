@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, tzinfo
 
 import pytest
 
-from configurations.runtime_models import PoliciesConfig, SchedulerConfig, WeatherPolicyConfig
+from configurations.runtime_models import EvaluatorsConfig, SchedulerConfig, WeatherEvaluatorConfig
 from core.sensors.sun_times import SunTimesSensor
 
 
@@ -35,7 +35,7 @@ def test_first_sun_times_are_available_offline_without_a_weather_key(local_clock
 
     monkeypatch.setattr("requests.sessions.Session.request", reject_network)
     now = local_clock("2026-10-29T12:00:00+08:00")
-    config = SchedulerConfig(policies=PoliciesConfig(weather=WeatherPolicyConfig(lat=31.23, lon=121.47)))
+    config = SchedulerConfig(evaluators=EvaluatorsConfig(weather=WeatherEvaluatorConfig(lat=31.23, lon=121.47)))
     sensor = SunTimesSensor.create(config)
     assert sensor is not None
     result = sensor.collect()
@@ -99,5 +99,5 @@ def test_a_replacement_location_cannot_reuse_previous_sun_times(local_clock: Cal
 
 @pytest.mark.parametrize("latitude,longitude", [(None, 121.47), (31.23, None), (None, None)])
 def test_sun_times_require_both_coordinates(latitude: float | None, longitude: float | None) -> None:
-    config = SchedulerConfig(policies=PoliciesConfig(weather=WeatherPolicyConfig(lat=latitude, lon=longitude)))
+    config = SchedulerConfig(evaluators=EvaluatorsConfig(weather=WeatherEvaluatorConfig(lat=latitude, lon=longitude)))
     assert SunTimesSensor.create(config) is None

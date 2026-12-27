@@ -1,8 +1,8 @@
-import type { ContextVariable, SceneAssociations, SemanticItem } from "@/api/profile"
+import type { Dimension, SceneAssociations, SemanticItem } from "@/api/profile"
 
-export const SCENE_VARIABLES: ContextVariable[] = ["time", "activity", "season", "weather"]
+export const SCENE_VARIABLES: Dimension[] = ["time", "activity", "season", "weather"]
 
-export const SCENE_ITEMS: Record<ContextVariable, SemanticItem[]> = {
+export const SCENE_ITEMS: Record<Dimension, SemanticItem[]> = {
   time: ["dawn", "day", "sunset", "night"],
   activity: ["work", "leisure"],
   season: ["spring", "summer", "autumn", "winter"],

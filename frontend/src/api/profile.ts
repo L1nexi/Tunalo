@@ -1,7 +1,7 @@
 export type Locale = "zh" | "en"
 
-export const CONTEXT_VARIABLES = ["weather", "activity", "time", "season"] as const
-export type ContextVariable = (typeof CONTEXT_VARIABLES)[number]
+export const DIMENSIONS = ["weather", "activity", "time", "season"] as const
+export type Dimension = (typeof DIMENSIONS)[number]
 
 export interface ActivityProfile {
   work_processes: string[]
@@ -26,7 +26,7 @@ export interface Profile {
   }
   scenes: Record<string, SceneProfile>
   matching: {
-    preference_tiers: ContextVariable[][]
+    preference_tiers: Dimension[][]
   }
   disturbance: {
     startup_grace_seconds: number
@@ -37,7 +37,7 @@ export interface Profile {
 }
 
 export type SemanticItem = "dawn" | "day" | "sunset" | "night" | "work" | "leisure" | "spring" | "summer" | "autumn" | "winter" | "clear" | "cloudy" | "rain" | "snow"
-export type SceneAssociations = Partial<Record<ContextVariable, SemanticItem[]>>
+export type SceneAssociations = Partial<Record<Dimension, SemanticItem[]>>
 export interface SceneProfile {
   name: string
   associations: SceneAssociations

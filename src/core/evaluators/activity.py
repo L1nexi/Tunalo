@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from configurations.runtime_models import ActivityPolicyConfig
+from configurations.runtime_models import ActivityEvaluatorConfig
+from core.evaluators.base import Evaluator
 from core.models.activity_target import normalize_match_text, normalize_process_name
 from core.models.context import Context
-from core.models.selection import ActivityDetails, ContextVariable, ItemSignal, PolicyOutput, SemanticItem
-from core.policies.base import Policy
+from core.models.selection import ActivityDetails, Dimension, DimensionEvaluation, SemanticItem, Signal
 
 _MATCH_SOURCE_PRIORITY = {
     "process": 0,
@@ -73,11 +73,11 @@ class CompiledActivityMatcher:
         )
 
 
-class ActivityPolicy(Policy):
-    variable: ContextVariable = ContextVariable.ACTIVITY
+class ActivityEvaluator(Evaluator):
+    dimension: Dimension = Dimension.ACTIVITY
     UNATTENDED_IDLE_SECONDS: float = 900.0
 
-    def __init__(self, config: ActivityPolicyConfig) -> None:
+    def __init__(self, config: ActivityEvaluatorConfig) -> None:
         """Build the configured classifier and observation window.
 
         Raises:
@@ -105,7 +105,7 @@ class ActivityPolicy(Policy):
         self._intent: float = 0.0
         self._belief: float = 0.0
 
-    def evaluate(self, context: Context) -> PolicyOutput:
+    def evaluate(self, context: Context) -> DimensionEvaluation:
         activity, details = self._classify_window(context)
         if activity is ActivityKind.WORK:
             self._step_active(1.0)
@@ -116,24 +116,24 @@ class ActivityPolicy(Policy):
             self._belief = _decay_toward_zero(self._belief, _DECAY_STEP)
         details.intent = self._intent
         details.belief = self._belief
-        return PolicyOutput(variable=self.variable, items=self._build_items(), details=details)
+        return DimensionEvaluation(dimension=self.dimension, signals=self._build_signals(), details=details)
 
     def _step_active(self, target: float) -> None:
         self._intent += _ALPHA_ACTIVE * (target - self._intent)
         self._belief += _ALPHA_ACTIVE * (self._intent - self._belief)
 
-    def _build_items(self) -> dict[SemanticItem, ItemSignal]:
+    def _build_signals(self) -> dict[SemanticItem, Signal]:
         if self._belief > 0.0:
             magnitude = self._belief
             return {
-                SemanticItem.WORK: ItemSignal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
-                SemanticItem.LEISURE: ItemSignal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
+                SemanticItem.WORK: Signal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
+                SemanticItem.LEISURE: Signal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
             }
         if self._belief < 0.0:
             magnitude = -self._belief
             return {
-                SemanticItem.LEISURE: ItemSignal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
-                SemanticItem.WORK: ItemSignal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
+                SemanticItem.LEISURE: Signal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
+                SemanticItem.WORK: Signal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
             }
         return {}
 

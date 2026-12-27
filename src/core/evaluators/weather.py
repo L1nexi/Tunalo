@@ -5,11 +5,11 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from configurations.runtime_models import WeatherPolicyConfig
+from configurations.runtime_models import WeatherEvaluatorConfig
+from core.evaluators.base import Evaluator
 from core.models.context import Context
-from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, SemanticItem, WeatherDetails
+from core.models.selection import Dimension, DimensionEvaluation, SemanticItem, Signal, WeatherDetails
 from core.models.weather import WeatherType
-from core.policies.base import Policy
 
 _WEAK_OPPOSITION = 0.25
 _FRESH_SECONDS = 4 * 3600.0
@@ -25,30 +25,30 @@ class _PrecipitationSpec:
     base_claim: float
 
 
-_SKY_SIGNALS: dict[WeatherType, dict[SemanticItem, ItemSignal]] = {
+_SKY_SIGNALS: dict[WeatherType, dict[SemanticItem, Signal]] = {
     WeatherType.CLEAR: {
-        SemanticItem.CLEAR: ItemSignal(fit=1.0, claim=0.25),
-        SemanticItem.CLOUDY: ItemSignal(fit=-_WEAK_OPPOSITION, claim=0.0),
-        SemanticItem.RAIN: ItemSignal(fit=-1.0, claim=0.0),
-        SemanticItem.SNOW: ItemSignal(fit=-1.0, claim=0.0),
+        SemanticItem.CLEAR: Signal(fit=1.0, claim=0.25),
+        SemanticItem.CLOUDY: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        SemanticItem.RAIN: Signal(fit=-1.0, claim=0.0),
+        SemanticItem.SNOW: Signal(fit=-1.0, claim=0.0),
     },
     WeatherType.MAINLY_CLEAR: {
-        SemanticItem.CLEAR: ItemSignal(fit=0.75, claim=0.20),
-        SemanticItem.CLOUDY: ItemSignal(fit=-_WEAK_OPPOSITION * 0.75, claim=0.0),
-        SemanticItem.RAIN: ItemSignal(fit=-0.75, claim=0.0),
-        SemanticItem.SNOW: ItemSignal(fit=-0.75, claim=0.0),
+        SemanticItem.CLEAR: Signal(fit=0.75, claim=0.20),
+        SemanticItem.CLOUDY: Signal(fit=-_WEAK_OPPOSITION * 0.75, claim=0.0),
+        SemanticItem.RAIN: Signal(fit=-0.75, claim=0.0),
+        SemanticItem.SNOW: Signal(fit=-0.75, claim=0.0),
     },
     WeatherType.PARTLY_CLOUDY: {
-        SemanticItem.CLEAR: ItemSignal(fit=0.25, claim=0.10),
-        SemanticItem.CLOUDY: ItemSignal(fit=0.25, claim=0.10),
-        SemanticItem.RAIN: ItemSignal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
-        SemanticItem.SNOW: ItemSignal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
+        SemanticItem.CLEAR: Signal(fit=0.25, claim=0.10),
+        SemanticItem.CLOUDY: Signal(fit=0.25, claim=0.10),
+        SemanticItem.RAIN: Signal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
+        SemanticItem.SNOW: Signal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
     },
     WeatherType.OVERCAST: {
-        SemanticItem.CLOUDY: ItemSignal(fit=1.0, claim=0.25),
-        SemanticItem.CLEAR: ItemSignal(fit=-_WEAK_OPPOSITION, claim=0.0),
-        SemanticItem.RAIN: ItemSignal(fit=-_WEAK_OPPOSITION, claim=0.0),
-        SemanticItem.SNOW: ItemSignal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        SemanticItem.CLOUDY: Signal(fit=1.0, claim=0.25),
+        SemanticItem.CLEAR: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        SemanticItem.RAIN: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        SemanticItem.SNOW: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
     },
     WeatherType.FOG: {},
 }
@@ -87,16 +87,16 @@ def _finite_float_or_none(value: object) -> float | None:
     return result if math.isfinite(result) else None
 
 
-class WeatherPolicy(Policy):
-    variable: ContextVariable = ContextVariable.WEATHER
+class WeatherEvaluator(Evaluator):
+    dimension: Dimension = Dimension.WEATHER
 
-    def __init__(self, config: WeatherPolicyConfig) -> None:
+    def __init__(self, config: WeatherEvaluatorConfig) -> None:
         self._fresh_since: float | None = None
         self._peak_claim: float = 0.0
         self._last_precip_ts: float | None = None
         self._dry_since: float | None = None
 
-    def evaluate(self, context: Context) -> PolicyOutput:
+    def evaluate(self, context: Context) -> DimensionEvaluation:
         weather = context.weather
         weather_type = weather.type if weather is not None else None
         now = time.mktime(context.time)
@@ -104,24 +104,24 @@ class WeatherPolicy(Policy):
         if weather_type in _PRECIPITATION_SPECS:
             spec = _PRECIPITATION_SPECS[weather_type]
             claim = self._evaluate_precipitation_claim(spec.base_claim, now)
-            items = {
-                spec.item: ItemSignal(fit=1.0, claim=claim),
-                SemanticItem.CLEAR: ItemSignal(fit=-1.0, claim=0.0),
-                SemanticItem.CLOUDY: ItemSignal(fit=-_WEAK_OPPOSITION, claim=0.0),
+            signals = {
+                spec.item: Signal(fit=1.0, claim=claim),
+                SemanticItem.CLEAR: Signal(fit=-1.0, claim=0.0),
+                SemanticItem.CLOUDY: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
             }
             mapped = True
         elif weather_type in _SKY_SIGNALS:
             if weather_type is not WeatherType.FOG:
                 self._observe_dry(now)
-            items = dict(_SKY_SIGNALS[weather_type])
+            signals = dict(_SKY_SIGNALS[weather_type])
             mapped = True
         else:
-            items = {}
+            signals = {}
             mapped = False
 
-        return PolicyOutput(
-            variable=self.variable,
-            items=items,
+        return DimensionEvaluation(
+            dimension=self.dimension,
+            signals=signals,
             details=WeatherDetails(
                 weather_type=weather_type,
                 available=weather_type is not None,

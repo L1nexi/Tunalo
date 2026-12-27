@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Any
 
-from configurations.runtime_models import SchedulerConfig, WeatherPolicyConfig
+from configurations.runtime_models import SchedulerConfig, WeatherEvaluatorConfig
 from core.models.context import WeatherData
 from core.sensors.base import Sensor
 from integrations.openmeteo import WeatherRejected, WeatherUnavailable, fetch_weather
@@ -18,7 +18,7 @@ logger = logging.getLogger("Tunalo.Sensor")
 class WeatherSensor(Sensor):
     key = "weather"
 
-    def __init__(self, config: WeatherPolicyConfig) -> None:
+    def __init__(self, config: WeatherEvaluatorConfig) -> None:
         self.lat: float = float(config.lat)
         self.lon: float = float(config.lon)
         self.interval: float = config.fetch_interval
@@ -83,7 +83,7 @@ class WeatherSensor(Sensor):
     @classmethod
     def create(cls, config: SchedulerConfig) -> WeatherSensor | None:
         """Return a new instance only when coordinates are present."""
-        weather_cfg = config.policies.weather
+        weather_cfg = config.evaluators.weather
         if weather_cfg.lat is None or weather_cfg.lon is None:
             return None
         return cls(weather_cfg)

@@ -4,12 +4,12 @@ import math
 
 import pytest
 
-from configurations.runtime_models import ActivityPolicyConfig, MatchingConfig, SeasonPolicyConfig, TimePolicyConfig, WeatherPolicyConfig
+from configurations.runtime_models import ActivityEvaluatorConfig, MatchingConfig, SeasonEvaluatorConfig, TimeEvaluatorConfig, WeatherEvaluatorConfig
+from core.evaluators import ActivityEvaluator, SeasonEvaluator, TimeEvaluator, WeatherEvaluator
 from core.models.association import Association
 from core.models.context import Context, WeatherData, WindowData
-from core.models.selection import VARIABLE_SEMANTIC_ITEMS, ContextVariable, ItemSignal, PolicyOutput, Selection, SemanticItem
+from core.models.selection import VARIABLE_SEMANTIC_ITEMS, Dimension, DimensionEvaluation, Selection, SemanticItem, Signal
 from core.models.weather import WeatherType
-from core.policies import ActivityPolicy, SeasonPolicy, TimePolicy, WeatherPolicy
 from core.runtime.selector import Selector, calculate_distribution
 
 RAIN = "rain"
@@ -29,19 +29,19 @@ PRECIP = "precipitation"
 _ITEM_VAR = {item: var for var, items in VARIABLE_SEMANTIC_ITEMS.items() for item in items}
 
 
-def make_outputs(spec: dict[str, tuple[float, float] | float]) -> list[PolicyOutput]:
-    grouped: dict[ContextVariable, dict[SemanticItem, ItemSignal]] = {}
+def make_evaluations(spec: dict[str, tuple[float, float] | float]) -> list[DimensionEvaluation]:
+    grouped: dict[Dimension, dict[SemanticItem, Signal]] = {}
     for raw_item, raw_signal in spec.items():
         item = SemanticItem(raw_item)
         var = _ITEM_VAR[item]
         if isinstance(raw_signal, tuple):
-            signal = ItemSignal(fit=raw_signal[0], claim=raw_signal[1])
+            signal = Signal(fit=raw_signal[0], claim=raw_signal[1])
         elif raw_signal > 0.0:
-            signal = ItemSignal(fit=raw_signal, claim=raw_signal)
+            signal = Signal(fit=raw_signal, claim=raw_signal)
         else:
-            signal = ItemSignal(fit=raw_signal, claim=0.0)
+            signal = Signal(fit=raw_signal, claim=0.0)
         grouped.setdefault(var, {})[item] = signal
-    return [PolicyOutput(variable=var, items=items) for var, items in grouped.items()]
+    return [DimensionEvaluation(dimension=var, signals=items) for var, items in grouped.items()]
 
 
 def choose[SceneKey: str](
@@ -50,14 +50,14 @@ def choose[SceneKey: str](
     tiers: list[list[str]] | None = None,
 ) -> Selection[SceneKey]:
     associations = {scene_id: Association(*(SemanticItem(item) for item in items)) for scene_id, items in scenes.items()}
-    tier_vars = [[ContextVariable(var) for var in tier] for tier in (tiers or [])]
-    return calculate_distribution(make_outputs(signals), associations, tier_vars)
+    tier_vars = [[Dimension(var) for var in tier] for tier in (tiers or [])]
+    return calculate_distribution(make_evaluations(signals), associations, tier_vars)
 
 
 def test_policy_output_defaults_missing_items_to_neutral() -> None:
-    output = PolicyOutput(variable=ContextVariable.WEATHER, items={SemanticItem.RAIN: ItemSignal(fit=0.8, claim=0.6)})
-    assert output.signal_for(SemanticItem.RAIN) == ItemSignal(fit=0.8, claim=0.6)
-    assert output.signal_for(SemanticItem.SNOW) == ItemSignal()
+    output = DimensionEvaluation(dimension=Dimension.WEATHER, signals={SemanticItem.RAIN: Signal(fit=0.8, claim=0.6)})
+    assert output.signal_for(SemanticItem.RAIN) == Signal(fit=0.8, claim=0.6)
+    assert output.signal_for(SemanticItem.SNOW) == Signal()
     assert output.details is None
 
 
@@ -68,8 +68,8 @@ def test_four_equal_single_item_scenes_without_preferences_are_uniform() -> None
     )
     assert selection.reason == "cascade"
     assert selection.probabilities == pytest.approx({RAIN: 0.25, WORK: 0.25, DAY: 0.25, SUMMER: 0.25})
-    assert selection.variable_budgets == pytest.approx(
-        {ContextVariable.WEATHER: 0.25, ContextVariable.ACTIVITY: 0.25, ContextVariable.TIME: 0.25, ContextVariable.SEASON: 0.25}
+    assert selection.dimension_budgets == pytest.approx(
+        {Dimension.WEATHER: 0.25, Dimension.ACTIVITY: 0.25, Dimension.TIME: 0.25, Dimension.SEASON: 0.25}
     )
 
 
@@ -79,7 +79,7 @@ def test_scene_count_changes_internal_allocation_not_variable_budget() -> None:
     expanded = {**base, SNOW: {"rain", "cloudy"}}
     p = choose(signals, base, [["weather", "activity"]])
     q = choose(signals, expanded, [["weather", "activity"]])
-    assert p.variable_budgets == pytest.approx(q.variable_budgets)
+    assert p.dimension_budgets == pytest.approx(q.dimension_budgets)
     assert p.probabilities[RAIN] == pytest.approx(q.probabilities[RAIN] + q.probabilities[SNOW])
     assert p.probabilities[WORK] == pytest.approx(q.probabilities[WORK])
 
@@ -189,7 +189,7 @@ def test_unbound_high_claim_item_does_not_claim_variable_budget() -> None:
         {DAY: {"day"}, SUMMER: {"summer"}},
         [["time"], ["season"]],
     )
-    assert selection.variable_budgets == pytest.approx({ContextVariable.SEASON: 1.0})
+    assert selection.dimension_budgets == pytest.approx({Dimension.SEASON: 1.0})
     assert selection.probabilities == {DAY: 0.0, SUMMER: 1.0}
 
 
@@ -198,7 +198,7 @@ def test_zero_evidence_variable_claims_no_budget_when_other_variables_are_active
         {"day": (0.8, 0.6), "summer": (0.8, 0.3)},
         {RAIN: {"rain"}, DAY: {"day"}, SUMMER: {"summer"}},
     )
-    assert ContextVariable.WEATHER not in selection.variable_budgets
+    assert Dimension.WEATHER not in selection.dimension_budgets
     assert selection.probabilities[RAIN] == 0.0
 
 
@@ -245,10 +245,10 @@ def test_selector_export_and_import_state_preserves_selection_behavior() -> None
         return Selector(
             {RAIN: Association(SemanticItem.RAIN), WORK: Association(SemanticItem.WORK)},
             [
-                ActivityPolicy(ActivityPolicyConfig(matchers=[{"source": "process", "match": "exact", "pattern": "code", "tag": "work"}])),
-                TimePolicy(TimePolicyConfig()),
-                SeasonPolicy(SeasonPolicyConfig()),
-                WeatherPolicy(WeatherPolicyConfig()),
+                ActivityEvaluator(ActivityEvaluatorConfig(matchers=[{"source": "process", "match": "exact", "pattern": "code", "tag": "work"}])),
+                TimeEvaluator(TimeEvaluatorConfig()),
+                SeasonEvaluator(SeasonEvaluatorConfig()),
+                WeatherEvaluator(WeatherEvaluatorConfig()),
             ],
             MatchingConfig(preference_tiers=[["weather"], ["activity"]]),
         )

@@ -19,7 +19,7 @@ from core.models.scheduling import (
     FactualPlaylistStatus,
     TimingEvaluation,
 )
-from core.models.selection import ActivityDetails, ContextVariable, PolicyOutput, TimeDetails, WeatherDetails
+from core.models.selection import ActivityDetails, Dimension, DimensionEvaluation, TimeDetails, WeatherDetails
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.runtime.config_store import ConfigReader
@@ -45,16 +45,16 @@ def _positive_ranking(values: dict[str, float]) -> dict[str, float]:
     return {item: _round_float(value) for item, value in sorted(values.items(), key=lambda item: (-item[1], item[0])) if value > 0}
 
 
-def _format_signals(policy_outputs: Mapping[ContextVariable, PolicyOutput]) -> dict[str, dict[str, ItemSignalDto]]:
-    formatted: dict[str, dict[str, ItemSignalDto]] = {}
-    for variable, output in policy_outputs.items():
+def _format_signals(evaluations: Mapping[Dimension, DimensionEvaluation]) -> dict[str, dict[str, SignalDto]]:
+    formatted: dict[str, dict[str, SignalDto]] = {}
+    for dimension, evaluation in evaluations.items():
         items = {
-            item.value: ItemSignalDto(fit=round(float(signal.fit), 4), claim=round(float(signal.claim), 4))
-            for item, signal in output.items.items()
+            item.value: SignalDto(fit=round(float(signal.fit), 4), claim=round(float(signal.claim), 4))
+            for item, signal in evaluation.signals.items()
             if signal.fit != 0.0 or signal.claim != 0.0
         }
         if items:
-            formatted[variable.value] = items
+            formatted[dimension.value] = items
     return formatted
 
 
@@ -136,14 +136,14 @@ class ActionDecisionDto(ExportDto):
     selected_scene: str | None
 
 
-class ItemSignalDto(ExportDto):
+class SignalDto(ExportDto):
     fit: float
     claim: float
 
 
 class SelectionExplanationDto(ExportDto):
     reason: str
-    variable_budgets: dict[str, float]
+    dimension_budgets: dict[str, float]
     excluded_scenes: dict[str, list[str]]
     suppressed_scenes: dict[str, float]
 
@@ -159,7 +159,7 @@ class SenseSnapshotDto(ExportDto):
 
 
 class ThinkSnapshotDto(ExportDto):
-    signals: dict[str, dict[str, ItemSignalDto]]
+    signals: dict[str, dict[str, SignalDto]]
     activity: ActivityDetailsDto | None
     time: TimeSnapshotDto | None
     selection: SelectionExplanationDto
@@ -258,12 +258,12 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
     selection = schedule.selection
     decision = schedule.decision
     action = schedule.action
-    activity_output = selection.policy_outputs.get(ContextVariable.ACTIVITY)
-    time_output = selection.policy_outputs.get(ContextVariable.TIME)
-    weather_output = selection.policy_outputs.get(ContextVariable.WEATHER)
-    activity_details = activity_output.details if activity_output is not None and isinstance(activity_output.details, ActivityDetails) else None
-    time_details = time_output.details if time_output is not None and isinstance(time_output.details, TimeDetails) else None
-    weather_details = weather_output.details if weather_output is not None and isinstance(weather_output.details, WeatherDetails) else None
+    activity_eval = selection.evaluations.get(Dimension.ACTIVITY)
+    time_eval = selection.evaluations.get(Dimension.TIME)
+    weather_eval = selection.evaluations.get(Dimension.WEATHER)
+    activity_details = activity_eval.details if activity_eval is not None and isinstance(activity_eval.details, ActivityDetails) else None
+    time_details = time_eval.details if time_eval is not None and isinstance(time_eval.details, TimeDetails) else None
+    weather_details = weather_eval.details if weather_eval is not None and isinstance(weather_eval.details, WeatherDetails) else None
     mapped = weather_details.mapped if weather_details is not None else False
 
     return TickSnapshotDto(
@@ -284,7 +284,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             clock=_clock_snapshot(context.time),
         ),
         think=ThinkSnapshotDto(
-            signals=_format_signals(selection.policy_outputs),
+            signals=_format_signals(selection.evaluations),
             activity=(
                 ActivityDetailsDto(
                     match_source=activity_details.match_source,
@@ -308,7 +308,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             ),
             selection=SelectionExplanationDto(
                 reason=selection.reason,
-                variable_budgets={variable: _round_float(budget) for variable, budget in selection.variable_budgets.items()},
+                dimension_budgets={dimension: _round_float(budget) for dimension, budget in selection.dimension_budgets.items()},
                 excluded_scenes={scene_id: sorted(items) for scene_id, items in selection.excluded_scenes.items()},
                 suppressed_scenes={scene_id: _round_float(compat) for scene_id, compat in selection.scene_compat.items() if 0.0 < compat < 1.0},
             ),

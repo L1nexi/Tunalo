@@ -1,6 +1,6 @@
-import type { ContextVariable, SceneAssociations, SemanticItem } from "@/api/profile"
+import type { Dimension, SceneAssociations, SemanticItem } from "@/api/profile"
 
-export type ScenePresetGroup = ContextVariable | "time_activity"
+export type ScenePresetGroup = Dimension | "time_activity"
 
 export type ScenePresetId =
   | SemanticItem

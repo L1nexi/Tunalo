@@ -4,15 +4,15 @@ from collections.abc import Mapping
 
 from configurations.profile import ActivityProfile, Profile
 from configurations.runtime_models import (
+    ActivityEvaluatorConfig,
     ActivityMatcherConfig,
-    ActivityPolicyConfig,
     DisturbanceConfig,
+    EvaluatorsConfig,
     MatchingConfig,
-    PoliciesConfig,
     SceneConfig,
     SchedulerConfig,
     TimingConfig,
-    WeatherPolicyConfig,
+    WeatherEvaluatorConfig,
 )
 
 
@@ -32,9 +32,9 @@ class ProfileCompiler:
                 for scene_id, scene in profile.scenes.items()
             },
             matching=MatchingConfig(preference_tiers=profile.matching.preference_tiers),
-            policies=PoliciesConfig(
-                activity=ActivityPolicyConfig(matchers=cls._compile_activity_matchers(profile.activity)),
-                weather=WeatherPolicyConfig(
+            evaluators=EvaluatorsConfig(
+                activity=ActivityEvaluatorConfig(matchers=cls._compile_activity_matchers(profile.activity)),
+                weather=WeatherEvaluatorConfig(
                     lat=location.latitude,
                     lon=location.longitude,
                     fetch_interval=600,

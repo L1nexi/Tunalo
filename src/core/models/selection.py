@@ -9,7 +9,7 @@ from core.models.scene import Scenes
 from core.models.weather import WeatherType
 
 
-class ContextVariable(StrEnum):
+class Dimension(StrEnum):
     SEASON = "season"
     TIME = "time"
     WEATHER = "weather"
@@ -33,11 +33,11 @@ class SemanticItem(StrEnum):
     LEISURE = "leisure"
 
 
-VARIABLE_SEMANTIC_ITEMS: dict[ContextVariable, tuple[SemanticItem, ...]] = {
-    ContextVariable.SEASON: (SemanticItem.SPRING, SemanticItem.SUMMER, SemanticItem.AUTUMN, SemanticItem.WINTER),
-    ContextVariable.TIME: (SemanticItem.DAWN, SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.NIGHT),
-    ContextVariable.WEATHER: (SemanticItem.CLEAR, SemanticItem.CLOUDY, SemanticItem.RAIN, SemanticItem.SNOW),
-    ContextVariable.ACTIVITY: (SemanticItem.WORK, SemanticItem.LEISURE),
+VARIABLE_SEMANTIC_ITEMS: dict[Dimension, tuple[SemanticItem, ...]] = {
+    Dimension.SEASON: (SemanticItem.SPRING, SemanticItem.SUMMER, SemanticItem.AUTUMN, SemanticItem.WINTER),
+    Dimension.TIME: (SemanticItem.DAWN, SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.NIGHT),
+    Dimension.WEATHER: (SemanticItem.CLEAR, SemanticItem.CLOUDY, SemanticItem.RAIN, SemanticItem.SNOW),
+    Dimension.ACTIVITY: (SemanticItem.WORK, SemanticItem.LEISURE),
 }
 
 
@@ -74,31 +74,31 @@ class WeatherDetails:
     mapped: bool = False
 
 
-type PolicyDetails = ActivityDetails | TimeDetails | SeasonDetails | WeatherDetails
+type DimensionDetails = ActivityDetails | TimeDetails | SeasonDetails | WeatherDetails
 
 
 @dataclass(frozen=True)
-class ItemSignal:
+class Signal:
     fit: float = 0.0
     claim: float = 0.0
 
 
 @dataclass(frozen=True)
-class PolicyOutput:
-    variable: ContextVariable
-    items: Mapping[SemanticItem, ItemSignal] = field(default_factory=dict)
-    details: PolicyDetails | None = None
+class DimensionEvaluation:
+    dimension: Dimension
+    signals: Mapping[SemanticItem, Signal] = field(default_factory=dict)
+    details: DimensionDetails | None = None
 
-    def signal_for(self, item: SemanticItem) -> ItemSignal:
-        return self.items.get(item, ItemSignal())
+    def signal_for(self, item: SemanticItem) -> Signal:
+        return self.signals.get(item, Signal())
 
 
 @dataclass
 class Selection[SceneKey: str = str]:
     probabilities: dict[SceneKey, float]
-    policy_outputs: dict[ContextVariable, PolicyOutput] = field(default_factory=dict)
+    evaluations: dict[Dimension, DimensionEvaluation] = field(default_factory=dict)
     reason: Literal["cascade", "fallback", "no_safe_scenes"] = "cascade"
-    variable_budgets: dict[ContextVariable, float] = field(default_factory=dict)
+    dimension_budgets: dict[Dimension, float] = field(default_factory=dict)
     excluded_scenes: dict[SceneKey, frozenset[SemanticItem]] = field(default_factory=dict)
     scene_compat: dict[SceneKey, float] = field(default_factory=dict)
 

@@ -3,19 +3,19 @@ from __future__ import annotations
 import logging
 import time
 
-from configurations.runtime_models import TimePolicyConfig
+from configurations.runtime_models import TimeEvaluatorConfig
+from core.evaluators.base import Evaluator
 from core.math_utils import mirrored_phase, periodic_salience
 from core.models.context import Context
-from core.models.selection import ContextVariable, ItemSignal, PolicyOutput, SemanticItem, TimeDetails
-from core.policies.base import Policy
+from core.models.selection import Dimension, DimensionEvaluation, SemanticItem, Signal, TimeDetails
 
-logger = logging.getLogger("Tunalo.Policy")
+logger = logging.getLogger("Tunalo.Evaluator")
 
 
-class TimePolicy(Policy):
-    variable: ContextVariable = ContextVariable.TIME
+class TimeEvaluator(Evaluator):
+    dimension: Dimension = Dimension.TIME
 
-    def __init__(self, config: TimePolicyConfig) -> None:
+    def __init__(self, config: TimeEvaluatorConfig) -> None:
         self._peaks: dict[str, float] = {}
         self._activation_alpha = config.activation_alpha
 
@@ -43,7 +43,7 @@ class TimePolicy(Policy):
 
     @staticmethod
     def _warp_time(hour: float, peaks: dict[str, float]) -> float:
-        real = [peaks[tag] for tag in TimePolicy._TAG_ORDER]
+        real = [peaks[tag] for tag in TimeEvaluator._TAG_ORDER]
         n = len(real)
         for i in range(n):
             r_a = real[i]
@@ -51,10 +51,10 @@ class TimePolicy(Policy):
             seg = (r_b - r_a) % 24
             pos = (hour - r_a) % 24
             if pos < seg:
-                v_a = TimePolicy._VIRTUAL_PEAKS[i]
+                v_a = TimeEvaluator._VIRTUAL_PEAKS[i]
                 progress = pos / seg
                 # 进入白天、夜晚时使用镜像幂映射，离开时使用正向幂映射。
-                phase = mirrored_phase(progress, phase_gamma=TimePolicy._PHASE_GAMMA, reverse=i % 2 == 0)
+                phase = mirrored_phase(progress, phase_gamma=TimeEvaluator._PHASE_GAMMA, reverse=i % 2 == 0)
                 return (v_a + phase * 6.0) % 24
         return 0.0
 
@@ -75,15 +75,15 @@ class TimePolicy(Policy):
         if self._peaks and abs(ds - self._day_start) <= 1 / 60 and abs(ns - self._night_start) <= 1 / 60:
             return
         self._recompute_peaks(ds, ns)
-        logger.debug("TimePolicy peaks updated: day_start=%.2f night_start=%.2f", ds, ns)
+        logger.debug("TimeEvaluator peaks updated: day_start=%.2f night_start=%.2f", ds, ns)
 
-    def evaluate(self, context: Context) -> PolicyOutput:
+    def evaluate(self, context: Context) -> DimensionEvaluation:
         self._update_from_context(context)
         current_time = context.time
         hour = current_time.tm_hour + current_time.tm_min / 60.0
 
         if not self._peaks:
-            return PolicyOutput(variable=self.variable, items={}, details=TimeDetails(hour=hour))
+            return DimensionEvaluation(dimension=self.dimension, signals={}, details=TimeDetails(hour=hour))
 
         t_virtual = self._warp_time(hour, self._peaks)
         details = TimeDetails(
@@ -94,11 +94,11 @@ class TimePolicy(Policy):
             peaks=self._peaks.copy(),
         )
 
-        items: dict[SemanticItem, ItemSignal] = {}
+        signals: dict[SemanticItem, Signal] = {}
         for item, peak in zip(self._TAG_ORDER, self._VIRTUAL_PEAKS):
             phase = periodic_salience(t_virtual, peak, 24, alpha=self._activation_alpha)
             if phase > 0.0:
-                items[item] = ItemSignal(fit=phase, claim=self._CLAIM_CAPS[item] * phase)
+                signals[item] = Signal(fit=phase, claim=self._CLAIM_CAPS[item] * phase)
             elif phase < 0.0:
-                items[item] = ItemSignal(fit=-min(1.0, -phase / self._NEGATIVE_FULL_EXCLUSION), claim=0.0)
-        return PolicyOutput(variable=self.variable, items=items, details=details)
+                signals[item] = Signal(fit=-min(1.0, -phase / self._NEGATIVE_FULL_EXCLUSION), claim=0.0)
+        return DimensionEvaluation(dimension=self.dimension, signals=signals, details=details)

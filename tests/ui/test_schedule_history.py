@@ -11,7 +11,8 @@ import pytest
 
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
-from configurations.runtime_models import WeatherPolicyConfig
+from configurations.runtime_models import WeatherEvaluatorConfig
+from core.evaluators.weather import WeatherEvaluator
 from core.models.context import Context, SunTimesData, WeatherData, WindowData
 from core.models.scene import Scenes
 from core.models.scheduling import (
@@ -28,16 +29,15 @@ from core.models.scheduling import (
 )
 from core.models.selection import (
     ActivityDetails,
-    ContextVariable,
-    ItemSignal,
-    PolicyOutput,
+    Dimension,
+    DimensionEvaluation,
     Selection,
     SemanticItem,
+    Signal,
     TimeDetails,
 )
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
-from core.policies.weather import WeatherPolicy
 from core.runtime.config_store import ConfigStore
 from core.state.schedule_history import ScheduleHistoryStore
 from ui.schedule_history import ScheduleHistoryExporter
@@ -88,10 +88,10 @@ def _rejected_manual_apply() -> TickTrace:
             ),
             selection=Selection(
                 probabilities={"day_work": 0.25, "rain": 0.75, "unused": 0.0},
-                policy_outputs={
-                    ContextVariable.ACTIVITY: PolicyOutput(
-                        variable=ContextVariable.ACTIVITY,
-                        items={SemanticItem.WORK: ItemSignal(fit=0.9, claim=0.9)},
+                evaluations={
+                    Dimension.ACTIVITY: DimensionEvaluation(
+                        dimension=Dimension.ACTIVITY,
+                        signals={SemanticItem.WORK: Signal(fit=0.9, claim=0.9)},
                         details=ActivityDetails(
                             match_source="process",
                             matched_rule="code",
@@ -102,15 +102,15 @@ def _rejected_manual_apply() -> TickTrace:
                             belief=0.88,
                         ),
                     ),
-                    ContextVariable.TIME: PolicyOutput(
-                        variable=ContextVariable.TIME,
-                        items={SemanticItem.DAY: ItemSignal(fit=0.8, claim=0.8)},
+                    Dimension.TIME: DimensionEvaluation(
+                        dimension=Dimension.TIME,
+                        signals={SemanticItem.DAY: Signal(fit=0.8, claim=0.8)},
                         details=TimeDetails(hour=12.5, virtual_hour=6.5, day_start_hour=6.0, night_start_hour=18.0, peaks={"day": 12.0}),
                     ),
-                    ContextVariable.WEATHER: WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
+                    Dimension.WEATHER: WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
                 },
                 reason="cascade",
-                variable_budgets={ContextVariable.WEATHER: 0.74996, ContextVariable.ACTIVITY: 0.25004},
+                dimension_budgets={Dimension.WEATHER: 0.74996, Dimension.ACTIVITY: 0.25004},
                 scene_compat={"day_work": 0.75, "rain": 1.0, "unused": 1.0},
             ),
             mode_evaluation=ModeEvaluation(
@@ -166,7 +166,7 @@ def _make_trace(
     weather: WeatherData | None = None,
     sun_times: SunTimesData | None = None,
     factual_playlist: FactualPlaylistState | None = None,
-    policy_outputs: dict[ContextVariable, PolicyOutput] | None = None,
+    evaluations: dict[Dimension, DimensionEvaluation] | None = None,
 ) -> TickTrace:
     current_time = time.localtime(1714800000)
     best_scenes = Scenes([matched_scene]) if matched_scene else Scenes()
@@ -187,7 +187,7 @@ def _make_trace(
             ),
             selection=Selection(
                 probabilities={matched_scene: 1.0, "zero_scene": 0.0} if matched_scene else {},
-                policy_outputs=policy_outputs or {},
+                evaluations=evaluations or {},
                 reason="fallback",
             ),
             mode_evaluation=(
@@ -321,7 +321,7 @@ def test_export_flattens_ticks_removes_redundancy_and_disambiguates_active_scene
     assert think["signals"]["weather"]["rain"] == {"fit": 1.0, "claim": 0.8}
     assert think["selection"] == {
         "reason": "cascade",
-        "variable_budgets": {"weather": 0.75, "activity": 0.25},
+        "dimension_budgets": {"weather": 0.75, "activity": 0.25},
         "excluded_scenes": {},
         "suppressed_scenes": {"day_work": 0.75},
     }
@@ -378,8 +378,8 @@ def test_history_tracks_active_scenes_before_and_after_successful_apply(tmp_path
 )
 def test_history_merges_weather_mapped_flag_into_sense(tmp_path: Path, weather_type: WeatherType | None, available: bool, mapped: bool) -> None:
     weather = WeatherData(type=weather_type)
-    evaluation = WeatherPolicy(WeatherPolicyConfig()).evaluate(Context(weather=weather))
-    _, payload = _exported(tmp_path, [_make_trace(weather=weather, policy_outputs={ContextVariable.WEATHER: evaluation})])
+    evaluation = WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=weather))
+    _, payload = _exported(tmp_path, [_make_trace(weather=weather, evaluations={Dimension.WEATHER: evaluation})])
 
     assert payload["ticks"][0]["sense"]["weather"] == {
         "available": available,

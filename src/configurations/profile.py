@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.models.activity_target import normalize_match_text, normalize_process_name
 from core.models.association import Association
-from core.models.selection import ContextVariable
+from core.models.selection import Dimension
 
 
 class ProfileModel(BaseModel):
@@ -40,16 +40,16 @@ class DisturbanceProfile(ProfileModel):
 
 
 class MatchingProfile(ProfileModel):
-    preference_tiers: list[list[ContextVariable]] = Field(default_factory=list)
+    preference_tiers: list[list[Dimension]] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_tiers(self) -> Self:
-        """Raise ValueError for empty tiers or repeated variables."""
+        """Raise ValueError for empty tiers or repeated dimensions."""
         if any(not tier for tier in self.preference_tiers):
             raise ValueError("preference tiers must not be empty")
-        variables = [variable for tier in self.preference_tiers for variable in tier]
-        if len(set(variables)) != len(variables):
-            raise ValueError("preference variables must not repeat")
+        dimensions = [dimension for tier in self.preference_tiers for dimension in tier]
+        if len(set(dimensions)) != len(dimensions):
+            raise ValueError("preference dimensions must not repeat")
         return self
 
 

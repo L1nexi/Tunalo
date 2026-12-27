@@ -1,11 +1,11 @@
-import type { ContextVariable, Locale, SceneAssociations } from "@/api/profile";
+import type { Dimension, Locale, SceneAssociations } from "@/api/profile";
 import { SCENE_ITEMS, SCENE_VARIABLES } from "@/setup/scenes/associations";
-import { CONTEXT_VARIABLE_LABELS } from "./context-labels";
+import { DIMENSION_LABELS } from "./context-labels";
 import { PREFERENCES_COPY } from "./preferences";
 import { SCENE_LABELS } from "./scene-labels";
 
-export function preferenceSummary(tiers: ContextVariable[][], locale: Locale): string {
-  const labels = CONTEXT_VARIABLE_LABELS[locale];
+export function preferenceSummary(tiers: Dimension[][], locale: Locale): string {
+  const labels = DIMENSION_LABELS[locale];
   return (
     tiers
       .map((tier) => tier.map((variable) => labels[variable]).join(locale === "zh" ? "、" : ", "))
