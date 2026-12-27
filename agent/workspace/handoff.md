@@ -1,6 +1,6 @@
 # 工作交接
 
-更新时间：2026-12-27。分支：`dev`，基线提交：`8e59067`。
+更新时间：2026-12-27。分支：`dev`，基线提交：`28c4932`。
 
 ## 当前任务
 
@@ -12,7 +12,7 @@
 - **阶段 B（提交 `97d9c05`）**：四类评估器迁移至原生 `(fit, claim)` 信号模型；`WeatherEvaluator` 支持隔天钝化与升级刷新并由 `Engine` 托管到 `state.json["engine"]` 跨重启延续；`ActivityEvaluator` 改为二阶临界阻尼惯性滤波（`tau_active = 65s`，`OTHER`/离座 `600s` 线性衰减）。
 - **术语统一与强类型 `Situation` 重设计（提交 `61ae47e`、`8e59067`）**：
   - 统一核心术语：`ContextVariable → Dimension`、`ItemSignal → Signal`、`Policy → Evaluator`、`PolicyOutput → DimensionEvaluation`；
-  - 将 `Association` 与扁平 `SemanticItem` 重设计为分维度 `StrEnum`（`Season` / `TimeOfDay` / `Weather` / `Activity`、`Cue`）与纯标准库 `Situation` + Pydantic 边界 `SituationField`，删除 `VARIABLE_SEMANTIC_ITEMS`；
+  - 将 `Association` 与扁平 `SemanticItem` 重设计为分维度 `StrEnum`（`Season` / `TimeOfDay` / `Weather` / `Activity`、`Cue`）与纯标准库 `Situation` + Profile 层 `SituationProfile`（经 `ProfileCompiler` 编译为 `Situation`），删除 `VARIABLE_SEMANTIC_ITEMS`；
   - Profile 升为第 5 版（`associations → situation`，前后端、E2E 与文档同步更新，拒绝旧版 v4）。
 - **阶段 C（工作区改动，待审阅提交）**：
   - 移除旧调参工具 `tools/tuning/`、`tests/tools/test_tuning.py`、开发期绘图依赖 `numpy` / `matplotlib`、`pytest.ini` 的 `tuning` 标记、`scripts/build.bat` 的对应排除项、`.gitignore` 的 `tools/tuning/runs/` 与 `docs/DEVELOPMENT.md` 的调参说明；

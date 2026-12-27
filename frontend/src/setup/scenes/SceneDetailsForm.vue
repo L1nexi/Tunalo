@@ -71,7 +71,7 @@ async function save(): Promise<void> {
   attempted.value = true
   if (!draft.value.name.trim() || !summary.value) {
     await nextTick()
-    document.getElementById(!draft.value.name.trim() ? "scene-name" : "scene-associations-error")?.focus()
+    document.getElementById(!draft.value.name.trim() ? "scene-name" : "scene-situation-error")?.focus()
     return
   }
   emit("save", { ...draft.value, name: draft.value.name.trim() })
@@ -127,7 +127,7 @@ async function save(): Promise<void> {
           </FieldGroup>
           <FieldError
             v-if="attempted && !summary"
-            id="scene-associations-error"
+            id="scene-situation-error"
             tabindex="-1"
             :errors="[copy.requiredAssociation]"
           />
