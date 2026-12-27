@@ -9,6 +9,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
 ### Changed
 
 - **场景匹配与偏好模型**：改为无全局阈值的软级联选择，高优偏好按情境明显程度柔和承接桌面份额，不再非零即百锁死下层场景；明显违和场景继续严格排除。
@@ -595,7 +597,11 @@ Profile 配置与统一设置工作区。
 
 ---
 
-[Unreleased]: https://github.com/L1nexi/Tunalo/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/L1nexi/Tunalo/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/L1nexi/Tunalo/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/L1nexi/Tunalo/compare/v0.13.1...v0.14.0
+[0.13.1]: https://github.com/L1nexi/Tunalo/compare/v0.13.0...v0.13.1
+[0.13.0]: https://github.com/L1nexi/Tunalo/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/L1nexi/Tunalo/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/L1nexi/Tunalo/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/L1nexi/Tunalo/compare/v0.9.1...v0.10.0
