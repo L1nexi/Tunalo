@@ -11,14 +11,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- **配置格式与调度记录（破坏性变更）**：Profile 升为第 5 版，场景字段 `associations` 改为 `situation`（不自动迁移旧版 v4 配置）；事件日志与近期调度记录同步使用 `situation` 与 `dimension_budgets`。
-- **降水天气显著度**：全部雨、雪类天气（自轻毛毛雨、小雪、雪粒与小阵雪起）的正向支持值整体抬升至 `0.9` 以上，降水即可命中天气偏好层；中雨、中雪保留 `1.0` 参照锚点。
-- **活动离座衰减**：非全屏且连续 15 分钟无键鼠输入时，静止前台窗口不再累积活动证据并自然衰减回中性；全屏观影不受影响。
+- **场景匹配与偏好模型**：改为无全局阈值的软级联选择，高优偏好按情境明显程度柔和承接桌面份额，不再非零即百锁死下层场景；明显违和场景继续严格排除。
+- **降水感知与跨重启延续**：毛毛雨与小雪等轻降水即可温和参与桌面切换，连续多日降水时随持续时长温和回落并在雨势明显增强时恢复鲜活，降水持续状态跨重启保留。
+- **活动惯性与离座衰减**：工作与休闲识别改为二阶惯性平滑，短时切窗不再引起频繁反复且工作期严格排除休闲；非全屏且连续 15 分钟无键鼠输入时自然衰减回中性，全屏观影不受影响。
+- **配置格式与调度记录（破坏性变更）**：Profile 升为第 5 版，场景字段 `associations` 改为 `situation`（不自动迁移旧版 v4 配置）；事件日志与近期调度记录同步输出 `signals`、`dimension_budgets` 与 `situation`，移除原 `salience`、`selected_tier` 与 `sources`。
 - **实际播单探测记录（破坏性变更）**：事件日志与近期调度记录的 `factual_playlist` 以去重排序列表 `playlists` 取代原单值字段 `playlist`，并新增 `layout` 与 `display_count` 字段，便于在多播单冲突时查看完整探测结果。
 - **关机／注销停机记录**：响应 Windows 会话结束消息，避免托盘阻塞关机并补记带退出原因（`user_quit` / `os_shutdown` / `app_exit`）的 `stop` 事件；关机阶段被系统中止的 Wallpaper Engine 命令降级为警告日志。
 - **事件日志与运行日志（破坏性变更）**：每次启动生成统一 `session_id` 写入运行日志、事件日志每条记录顶层和近期调度记录顶层；`profile_updated` 补充 `tick_id` 与工作／休闲规则数；配置摘要补充 `season.peaks`；动作事件的 `disturbance` 新增推迟汇总与阻断游程 `deferral`；运行日志中的场景执行结果仅输出正概率场景与可读场景名。
 - **近期调度记录（破坏性变更）**：内存保留容量扩至 `7200` 轮（约 2 小时）；导出改为紧凑 JSON，顶层以 `config` 统一承载配置摘要与场景目录（并含 `session_id` 与 `exported_at`）；单轮去除 `summary`、`policies` 与 `controller` 嵌套及重复／零概率字段，将两处同名 `active_scenes` 消歧为 `active_scenes_before` 与 `active_scenes_after`；导出成功后先弹窗提示文件包含前台窗口标题与进程名，再打开文件。
 - **配置保存语义（破坏性变更）**：`PUT /api/profile` 改为在编译、校验与落盘完成后立即返回并发布新配置，调度器于下一轮 tick（约 1 秒内）自动收敛；移除 `profile_apply_timeout`、`profile_apply_unavailable` 与 `prepare` 错误阶段，语言变更在保存后立即生效。
+
+### Removed
+
+- **旧调参工具**：移除面向旧版匹配模型的网格扫描与热力图脚本（`tools/tuning/`）及对应开发期绘图依赖。
 
 ## [0.14.0] - 2026-12-14
 

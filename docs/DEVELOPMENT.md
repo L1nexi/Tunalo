@@ -35,11 +35,7 @@ pytest 配置以 `pytest.ini` 为准，常用命令：
 ```shell
 .\.venv\Scripts\python.exe -m pytest tests/core/test_selection_model.py -q   # 运行单个测试文件
 .\.venv\Scripts\python.exe -m pytest -q                                      # 运行常规测试
-.\.venv\Scripts\python.exe -m pytest -m tuning -q                            # 只运行调参工具集成测试
-.\.venv\Scripts\python.exe -m pytest -m "" -q                                # 运行全部测试
 ```
-
-调参工具的扫描与绘图测试要遍历完整网格并生成热图，单独运行耗时数分钟，常规测试默认跳过。仅在改动 `tools/tuning/` 或场景概率输出后，加 `-m tuning` 验证。
 
 前端界面测试在 `frontend/` 中运行，使用本机 Edge：
 

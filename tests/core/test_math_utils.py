@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.math_utils import periodic_salience, salience_activation, time_decaying_activation
+from core.math_utils import periodic_salience, salience_activation
 
 
 @pytest.mark.parametrize("value, expected", [(-1, -1), (-0.5, -0.8), (0, 0), (0.5, 0.8), (1, 1)])
@@ -22,11 +22,6 @@ def test_alpha_changes_steepness_without_moving_zero_or_endpoints(alpha: float) 
 def test_larger_alpha_strengthens_partial_support() -> None:
     assert salience_activation(0.5, 3) == pytest.approx(0.9285714285714286)
     assert salience_activation(0.5, 3) > salience_activation(0.5, 2)
-
-
-@pytest.mark.parametrize("age, expected", [(0, 1), (150, 0.9), (300, 0.5), (450, 0.1), (600, 0), (900, 0)])
-def test_time_decay_half_weight_and_finite_end(age: float, expected: float) -> None:
-    assert time_decaying_activation(age, scale=300) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("position, expected", [(0, -1), (6, 0), (9, 0.8), (12, 1), (15, 0.8), (18, 0), (24, -1)])

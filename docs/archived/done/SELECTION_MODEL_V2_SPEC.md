@@ -1,6 +1,8 @@
 # 场景选择模型 v2 规格（PolicyOutput Seam 与软级联）
 
-状态：待实施（2026-12-26）。架构决策见 [ADR-0008](adr/0008-policy-signal-seam-and-soft-cascade-selection.md)。
+状态：已完成（2026-12-27）。架构决策见 [ADR-0008](../../adr/0008-policy-signal-seam-and-soft-cascade-selection.md)。
+
+> 归档说明：阶段 A/B/C 已落地并完成双机约两周真实日志离线回放验收。随后已按 `CONTEXT.md` 完成领域术语统一（`Policy → Evaluator`、`ContextVariable → Dimension`、`SemanticItem → Cue`、`Association → Situation`，Profile 升至第 5 版）；阶段 C 决定移除旧 `tools/tuning/`（而非适配），并将「情境试算 / What-if 预览与矩阵验证」记入 [TODO.md](../../TODO.md)，Event Log 暂不新增显式 schema 版本字段。下文保留实施前后的原始设计与术语作为历史记录。
 
 ## 目标与范围
 
@@ -13,7 +15,7 @@
 **本轮不包含**：
 - Profile v4 Schema 及前端设置界面改动（`preference_tiers`、`Scene`、`SceneBinding` 保持完全兼容）；
 - `TimingControl` 曲线改造（先沿用 ADR-0005，实机运行后再评估）；
-- 多显示器支持与协同调度（保留在 [TODO.md](TODO.md)）。
+- 多显示器支持与协同调度（保留在 [TODO.md](../../TODO.md)）。
 
 ---
 

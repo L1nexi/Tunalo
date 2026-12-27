@@ -1,49 +1,47 @@
 # 工作交接
 
-更新时间：2026-12-27。分支：`dev`，基线提交：`a20cf29`。
+更新时间：2026-12-27。分支：`dev`，基线提交：`8e59067`。
 
 ## 当前任务
 
-基于 v0.14.0 双机约 10.5 天实测数据完成匹配模型评估与 v2 架构定案，按 [SELECTION_MODEL_V2_SPEC.md](../../docs/SELECTION_MODEL_V2_SPEC.md) 分阶段实施。
+场景选择模型 v2（[ADR-0008](../../docs/adr/0008-policy-signal-seam-and-soft-cascade-selection.md)、[已归档规格](../../docs/archived/done/SELECTION_MODEL_V2_SPEC.md)）阶段 A/B/C 及领域术语统一与 `Situation` 重设计（Profile v5）已全部完成，待审阅提交。
 
 ### 已完成范围
 
-- 前序三阶段已提交并入 `dev`：`ca83a55`、`cb44c86`、`a20cf29`（[ADR-0007](../../docs/adr/0007-config-read-write-separation-and-scheduler-consumption.md)）。
-- 架构决策与活跃规格：
-  - [ADR-0008](../../docs/adr/0008-policy-signal-seam-and-soft-cascade-selection.md) 及 [ADR-0003](../../docs/adr/0003-scene-probability-budgets-and-preference-cascade.md)、[ADR-0004](../../docs/adr/0004-context-salience-and-observation-boundaries.md)、[docs/index.md](../../docs/index.md) 状态更新；
-  - [SELECTION_MODEL_V2_SPEC.md](../../docs/SELECTION_MODEL_V2_SPEC.md)。
-- **阶段 A（Seam 与 Selector）已实现并验证**：
-  - `src/core/models/selection.py`：新增 `ItemSignal`、`PolicyDetails` 联合类型、扁平 `PolicyOutput(variable, items, details=None)` 与 `Selection(probabilities, policy_outputs, reason, variable_budgets, excluded_scenes, scene_compat)`；保留 `VARIABLE_SEMANTIC_ITEMS`（待 `Association` 后续重构），移除 `SEMANTIC_ITEMS`、`Salience`、`*Evaluation` 及内部防御性 `__post_init__` / `__deepcopy__` 与冗余 docstring。
-  - `src/core/models/association.py`：保持原有分组与校验逻辑，仅添加 `# TODO` 标记后续重构 `Association` 及其对 `VARIABLE_SEMANTIC_ITEMS` 的依赖。
-  - `src/configurations/runtime_models.py`：`MatchingConfig` 精简为仅保留 `preference_tiers`。
-  - `src/core/policies/`：将 `Policy` 改为带默认 `export_state` / `import_state` 的 `Protocol`（`variable`、`evaluate`、`export_state`、`import_state`），移除 `ABC`、无用的 `self.config`、类级 `config_key` 与 `POLICY_REGISTRY`；四个 Policy 显式继承 `Policy`，无状态 Policy 直接复用默认状态方法；新增过渡期辅助函数 `salience_to_items`，四个 Policy 仅做最小机械桥接（内部领域算法留待阶段 B）。
-  - `src/core/runtime/config_store.py`：`ConfigStore` 改为显式继承 `ConfigReader`。
-  - `src/core/runtime/selector.py`：实现零超参 `calculate_distribution(outputs: Sequence[PolicyOutput], ...)`（移除 `_normalize_outputs` 内部防御校验，按 `ContextVariable` 遍历，信任内部 Policy 输出）；状态键改为 `policy.variable.value`；`engine.py` 改为显式构造四个 Policy 实例。
-  - `src/core/state/action_events.py` 与 `src/ui/schedule_history.py`：输出 `signals` 与 `suppressed_scenes`，移除 `selected_tier` / `sources`，按 `ContextVariable` 取回强类型 `PolicyDetails`。
-  - `tests/core/test_selection_model.py` 按规格第 5 节全部不变量重写，并移除内部防御校验测试（`_ITEM_VAR` 由 `VARIABLE_SEMANTIC_ITEMS` 推导）；相关单测已同步适配。
+- **阶段 A（提交 `5c73730`）**：落地扁平决策契约与无全局阈值两阶段软级联 `Selector`，适配 `ActionEventWriter` 与 `ScheduleHistory`，移除旧硬级联与全局阈值温度超参。
+- **阶段 B（提交 `97d9c05`）**：四类评估器迁移至原生 `(fit, claim)` 信号模型；`WeatherEvaluator` 支持隔天钝化与升级刷新并由 `Engine` 托管到 `state.json["engine"]` 跨重启延续；`ActivityEvaluator` 改为二阶临界阻尼惯性滤波（`tau_active = 65s`，`OTHER`/离座 `600s` 线性衰减）。
+- **术语统一与强类型 `Situation` 重设计（提交 `61ae47e`、`8e59067`）**：
+  - 统一核心术语：`ContextVariable → Dimension`、`ItemSignal → Signal`、`Policy → Evaluator`、`PolicyOutput → DimensionEvaluation`；
+  - 将 `Association` 与扁平 `SemanticItem` 重设计为分维度 `StrEnum`（`Season` / `TimeOfDay` / `Weather` / `Activity`、`Cue`）与纯标准库 `Situation` + Pydantic 边界 `SituationField`，删除 `VARIABLE_SEMANTIC_ITEMS`；
+  - Profile 升为第 5 版（`associations → situation`，前后端、E2E 与文档同步更新，拒绝旧版 v4）。
+- **阶段 C（工作区改动，待审阅提交）**：
+  - 移除旧调参工具 `tools/tuning/`、`tests/tools/test_tuning.py`、开发期绘图依赖 `numpy` / `matplotlib`、`pytest.ini` 的 `tuning` 标记、`scripts/build.bat` 的对应排除项、`.gitignore` 的 `tools/tuning/runs/` 与 `docs/DEVELOPMENT.md` 的调参说明；
+  - 清理 `src/core/math_utils.py` 中无调用者的 `softmax` 与 `time_decaying_activation`（及对应单测）；
+  - 使用实装代码对双机两周真实日志完成一次性离线回放核验（不入库）：
+    - 深度工作（无降水，`work >= 0.5`）：两机休闲概率均严格为 `0.0000`；工作占比均值家用机 `0.875` / 工位机 `0.823`，保留冬季/黄昏氛围曝光；
+    - 多日降水（模拟 `start` 跨重启保持）：两机均告别 v0.14.0 全程 `0.000` 隐身，家用机雨景 `0.326–0.697`、工位机 `0.242–0.711`（0 次归零、0 次 100% 锁死）；`12-18` 呈现 `light_drizzle(0.350) → drizzle(0.500) → dense_drizzle(0.650)` 升级刷新，随后 `12-19/20` 温和回落至 `0.213`；
+    - 压力测试（补绑 `clear` / `cloudy` 单项预设且天气置顶）：晴/阴下天气预算约 `0.268–0.292`，活动、时段与季节均保持实质性出场；
+    - 边界抖动（旧跨 `0.90` / `-0.10` 且 `old_tv >= 0.20`）：相邻平均 TV 距离家用机 `0.384 → 0.107`、工位机 `0.484 → 0.086`；
+    - 1200 轮逐秒轨迹（`schedule-history-20261225T063722.101556Z.json`）：匹配器标签 0 偏差，最大单步 TV 距离 `0.2359 → 0.0067`，无阈值悬崖跳变（5 次 `top1` 交替均为 `0.3432` 附近平滑穿越）；
+  - Event Log 暂不新增显式 schema 版本字段；
+  - 新增待办「情境试算 / What-if 预览与矩阵验证」至 `docs/TODO.md`；
+  - 归档 `SELECTION_MODEL_V2_SPEC.md` 至 `docs/archived/done/`，更新 ADR-0003/0004/0008、`docs/index.md` 与 `CHANGELOG.md`。
 
-- **阶段 B（四个 Policy 迁移）已完成**：
-  - `src/core/policies/season.py`：原生 `(fit, claim)`（`claim_cap = 0.4`，`neg_full = 0.5`）。
-  - `src/core/policies/time.py`：原生 `(fit, claim)`（`phase_gamma = 3.0`，`day/night = 0.75`，`dawn/sunset = 0.85`，`neg_full = 0.5`）。
-  - `src/core/policies/weather.py`：原生 `(fit, claim)`（所有降水 `fit = 1.0`、`clear = -1.0`、`cloudy = -0.25`，`0–4h` 鲜活、`4–24h` 钝化至 `0.4 + 0.6 * base_claim`，`peak_claim +0.15` 升级刷新，`6h` 放晴 / `24h` 断档重置），由 `Engine` 托管到 `state.json` 的 `engine` 段跨重启延续（与 `SchedulerState` 暂停生命周期状态分离）。
-  - `src/core/policies/activity.py`：二阶临界阻尼惯性滤波（`tau_active = 65s`，`OTHER`/离座线性 `decay = 600s`，`claim_cap = 0.80`，`neg_full = 0.50`，`UNATTENDED_IDLE_SECONDS = 900s`），已移除旧 600 槽 `_history` / `observation_counts`、`salience_to_items` 与 `ActivityPolicyConfig.age_scale`，`ActivityDetails` 改为记录 `intent` / `belief`。
+## 已关闭的未决问题
 
-### 仍在推进的工作
-
-1. **阶段 C**：适配 `tools/tuning/`（含 `tests/tools/test_tuning.py`），沉淀真实日志离线回放验证入口，跑通双机两周真实日志对比核验后更新 `CONTEXT.md`、`AGENTS.md`、`CHANGELOG.md` 并归档规格。
+1. **各 Evaluator 内部模型与参数**：已在阶段 B 逐个确认并实现。
+2. **`tools/tuning/` 处置**：确认移除，后续由 `docs/TODO.md` 中的 What-if 试算预览与矩阵验证替代。
+3. **离线回放脚本与 Event Log schema 版本**：一次性回放脚本不入库；Event Log 暂不加显式 schema 版本字段。
 
 ## 本轮验证
 
-- `.\.venv\Scripts\python.exe -m pytest -q`：`425 passed, 14 deselected`（`tuning` 标记按 `pytest.ini` 默认跳过，待阶段 C 适配）。
-- `.\.venv\Scripts\python.exe -m ruff check src tests`：`All checks passed!`
-- `.\.venv\Scripts\python.exe -m ruff format --check src tests`：`107 files already formatted`
+- `.\.venv\Scripts\python.exe -m pytest -q`：`424 passed in 9.93s`（`0 deselected`；首轮出现 1 次 `pystray` Win32 类名注册竞态 `WinError 1410`，重跑通过）。
+- `.\.venv\Scripts\python.exe -m ruff check .`：`All checks passed!`
+- `.\.venv\Scripts\python.exe -m ruff format --check .`：`110 files already formatted`
+- `git grep -n "tuning\|softmax\|time_decaying_activation" -- src tests scripts pytest.ini requirements-dev.txt .gitignore docs/DEVELOPMENT.md`：0 命中。
 
-## 未决问题（实施阶段 B/C 敲定）
+## 后续方向
 
-1. **各 Policy 内部模型与参数**：`ActivityPolicy` 离座衰减起点（沿用 `900s` 还是提前）、`WeatherPolicy` 钝化曲线及是否跨重启持久化到 `state.json`、各维度认领上限，均在阶段 B 逐个确认。
-2. **Event Log 结构标注**：`salience → signals` 演进时是否在 Event Log 中显式标注 schema 版本以便区分新旧日志？
-
-## 下一步
-
-- 审阅阶段 A 改动；
-- 逐个确认并启动阶段 B（建议从 `SeasonPolicy` / `TimePolicy` 开始，再进入 `WeatherPolicy` 与 `ActivityPolicy`）。
+- 审阅并提交阶段 C 改动；
+- 注意本机真实运行配置 `config/profile.json` 如仍为 v4，升级启动前需重建为 Profile v5；
+- 按 `docs/TODO.md` 优先级推进后续功能（如多显示器支持、情境试算 / What-if 预览与矩阵验证）。

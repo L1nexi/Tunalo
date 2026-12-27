@@ -48,8 +48,6 @@ echo [4/5] Running PyInstaller...
     --hidden-import=win32gui ^
     --hidden-import=win32con ^
     --hidden-import=win32api ^
-    --exclude-module=numpy ^
-    --exclude-module=matplotlib ^
     --clean ^
     main.py
 

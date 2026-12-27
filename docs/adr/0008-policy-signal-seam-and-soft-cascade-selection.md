@@ -1,13 +1,16 @@
 ---
 status: accepted
 date: 2026-12-26
+updated: 2026-12-27
 ---
 
 # ADR-0008：领域判断下沉 Policy 与无阈值软级联选择
 
 ## 状态
 
-已接受（2026-12-26，待实施）。实施后取代 [ADR-0003](0003-scene-probability-budgets-and-preference-cascade.md) 的硬级联召回、全局正负阈值与评分分配，以及 [ADR-0004](0004-context-salience-and-observation-boundaries.md) 中“各 Policy 以统一显著度标尺对接 Selector”的契约（ADR-0004 的外部观测边界保持不变）。
+已接受并实施（2026-12-27）。取代 [ADR-0003](0003-scene-probability-budgets-and-preference-cascade.md) 的硬级联召回、全局正负阈值与评分分配，以及 [ADR-0004](0004-context-salience-and-observation-boundaries.md) 中“各 Policy 以统一显著度标尺对接 Selector”的契约（ADR-0004 的外部观测边界保持不变）。
+
+> 术语注记：实施后已完成领域术语统一，本文中的 `Policy`、`ContextVariable`、`SemanticItem`、`Association` 在当前代码与 [CONTEXT.md](../../CONTEXT.md) 中对应为 `Evaluator`、`Dimension`、`Cue`、`Situation`。
 
 ## 背景
 
@@ -87,4 +90,4 @@ date: 2026-12-26
 - [ADR-0003](0003-scene-probability-budgets-and-preference-cascade.md)：其硬级联、全局阈值与评分分配被本决策取代。
 - [ADR-0004](0004-context-salience-and-observation-boundaries.md)：其统一显著度标尺契约被本决策取代，观测边界继续沿用。
 - [ADR-0005](0005-distribution-driven-execution-and-control-boundaries.md)：延续分布全变差驱动择时与记录分层原则。
-- 具体类型契约、算法公式、Policy 参数与验收标准见活跃规格 [SELECTION_MODEL_V2_SPEC.md](../SELECTION_MODEL_V2_SPEC.md)。
+- 具体类型契约、算法公式、Policy 参数与验收标准见已归档规格 [SELECTION_MODEL_V2_SPEC.md](../archived/done/SELECTION_MODEL_V2_SPEC.md)。

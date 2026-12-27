@@ -1,12 +1,12 @@
 ---
 status: partially-superseded
 date: 2026-10-11
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # ADR-0004：用观测和有限活动轨迹构建独立的有符号显著度
 
-> 2026-12-26 状态更新：本文中“四类 Policy 通过统一有符号显著度与共享标尺对接 Selector”的契约已被 [ADR-0008](0008-policy-signal-seam-and-soft-cascade-selection.md) 取代（待实施；实施完成前当前运行代码仍沿用本文实现）。外部观测边界（Open-Meteo、本地日出日落、仅前台窗口采集与离座衰减）继续保留。
+> 2026-12-27 状态更新：本文中“四类 Policy 通过统一有符号显著度与共享标尺对接 Selector”的契约已被 [ADR-0008](0008-policy-signal-seam-and-soft-cascade-selection.md) 取代（已于 2026-12-27 实施生效）。外部观测边界（Open-Meteo、本地日出日落、仅前台窗口采集与离座衰减）继续保留。
 
 场景选择需要知道雨、工作、白天、夏季分别有多明显。决定由 Policy 从观测及必要轨迹构建每项有符号显著度，保留绝对大小，再交给 [ADR-0003](0003-scene-probability-budgets-and-preference-cascade.md) 的概率模型；语义独立于偏好、启用场景、播单或播放状态构建。
 
