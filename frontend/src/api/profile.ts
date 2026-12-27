@@ -17,7 +17,7 @@ export interface WeatherLocationProfile {
 }
 
 export interface Profile {
-  version: 4
+  version: 5
   setup_complete: true
   wallpaper_engine_path: string
   language: Locale | null
@@ -36,11 +36,27 @@ export interface Profile {
   activity: ActivityProfile | null
 }
 
-export type SemanticItem = "dawn" | "day" | "sunset" | "night" | "work" | "leisure" | "spring" | "summer" | "autumn" | "winter" | "clear" | "cloudy" | "rain" | "snow"
-export type SceneAssociations = Partial<Record<Dimension, SemanticItem[]>>
+export type Season = "spring" | "summer" | "autumn" | "winter"
+export type TimeOfDay = "dawn" | "day" | "sunset" | "night"
+export type Weather = "clear" | "cloudy" | "rain" | "snow"
+export type Activity = "work" | "leisure"
+
+export interface DimensionCues {
+  season: Season
+  time: TimeOfDay
+  weather: Weather
+  activity: Activity
+}
+
+export type Cue = DimensionCues[Dimension]
+
+export type SceneSituation = {
+  [D in Dimension]?: DimensionCues[D][]
+}
+
 export interface SceneProfile {
   name: string
-  associations: SceneAssociations
+  situation: SceneSituation
   playlist: string
 }
 

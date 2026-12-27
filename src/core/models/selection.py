@@ -16,29 +16,33 @@ class Dimension(StrEnum):
     ACTIVITY = "activity"
 
 
-class SemanticItem(StrEnum):
+class Season(StrEnum):
     SPRING = "spring"
     SUMMER = "summer"
     AUTUMN = "autumn"
     WINTER = "winter"
+
+
+class TimeOfDay(StrEnum):
     DAWN = "dawn"
     DAY = "day"
     SUNSET = "sunset"
     NIGHT = "night"
+
+
+class Weather(StrEnum):
     CLEAR = "clear"
     CLOUDY = "cloudy"
     RAIN = "rain"
     SNOW = "snow"
+
+
+class Activity(StrEnum):
     WORK = "work"
     LEISURE = "leisure"
 
 
-VARIABLE_SEMANTIC_ITEMS: dict[Dimension, tuple[SemanticItem, ...]] = {
-    Dimension.SEASON: (SemanticItem.SPRING, SemanticItem.SUMMER, SemanticItem.AUTUMN, SemanticItem.WINTER),
-    Dimension.TIME: (SemanticItem.DAWN, SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.NIGHT),
-    Dimension.WEATHER: (SemanticItem.CLEAR, SemanticItem.CLOUDY, SemanticItem.RAIN, SemanticItem.SNOW),
-    Dimension.ACTIVITY: (SemanticItem.WORK, SemanticItem.LEISURE),
-}
+type Cue = Season | TimeOfDay | Weather | Activity
 
 
 @dataclass
@@ -86,11 +90,11 @@ class Signal:
 @dataclass(frozen=True)
 class DimensionEvaluation:
     dimension: Dimension
-    signals: Mapping[SemanticItem, Signal] = field(default_factory=dict)
+    signals: Mapping[Cue, Signal] = field(default_factory=dict)
     details: DimensionDetails | None = None
 
-    def signal_for(self, item: SemanticItem) -> Signal:
-        return self.signals.get(item, Signal())
+    def signal_for(self, cue: Cue) -> Signal:
+        return self.signals.get(cue, Signal())
 
 
 @dataclass
@@ -99,7 +103,7 @@ class Selection[SceneKey: str = str]:
     evaluations: dict[Dimension, DimensionEvaluation] = field(default_factory=dict)
     reason: Literal["cascade", "fallback", "no_safe_scenes"] = "cascade"
     dimension_budgets: dict[Dimension, float] = field(default_factory=dict)
-    excluded_scenes: dict[SceneKey, frozenset[SemanticItem]] = field(default_factory=dict)
+    excluded_scenes: dict[SceneKey, frozenset[Cue]] = field(default_factory=dict)
     scene_compat: dict[SceneKey, float] = field(default_factory=dict)
 
     @property

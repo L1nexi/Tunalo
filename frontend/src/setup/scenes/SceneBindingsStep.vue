@@ -17,7 +17,7 @@ import {
   EmptyDescription,
   EmptyContent,
 } from "@/components/ui/empty"
-import { COPY, associationSummary } from "@/setup/copy"
+import { COPY, situationSummary } from "@/setup/copy"
 import { playlistBindingStatus } from "@/setup/profile/model"
 
 const SceneEditor = defineAsyncComponent(() => import("./SceneEditor.vue"))
@@ -48,7 +48,7 @@ const pending = computed(
 const visible = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
   return entries.value.filter(([, scene]) =>
-    `${scene.name} ${scene.playlist} ${associationSummary(scene.associations, props.locale)}`
+    `${scene.name} ${scene.playlist} ${situationSummary(scene.situation, props.locale)}`
       .toLocaleLowerCase()
       .includes(query),
   )

@@ -4,8 +4,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from configurations.situation_field import SituationField
 from core.models.activity_target import normalize_match_text, normalize_process_name
-from core.models.association import Association
 from core.models.selection import Dimension
 
 
@@ -14,12 +14,12 @@ class ProfileModel(BaseModel):
 
 
 NonEmptyText = Annotated[str, Field(min_length=1)]
-PROFILE_VERSION: Literal[4] = 4
+PROFILE_VERSION: Literal[5] = 5
 
 
 class SceneProfile(ProfileModel):
     name: NonEmptyText
-    associations: Association
+    situation: SituationField
     playlist: NonEmptyText
 
 
@@ -75,7 +75,7 @@ class ActivityProfile(ProfileModel):
 
 
 class Profile(ProfileModel):
-    version: Literal[4] = PROFILE_VERSION
+    version: Literal[5] = PROFILE_VERSION
     setup_complete: Literal[True] = True
     wallpaper_engine_path: NonEmptyText
     language: Literal["zh", "en"] | None = None

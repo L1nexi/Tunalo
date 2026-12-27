@@ -32,7 +32,7 @@ def _profile(tmp_path: Path) -> Profile:
                     "longitude": 121.4737,
                 },
             },
-            "scenes": {"day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"}},
+            "scenes": {"day_work": {"name": "日间工作", "situation": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"}},
         }
     )
 

@@ -19,10 +19,10 @@ from app.event_logger import JsonlEventLogger
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
 from configurations.runtime_models import EvaluatorsConfig, SceneConfig, SchedulerConfig, WeatherEvaluatorConfig
-from core.models.association import Association
 from core.models.context import Context, WeatherData
 from core.models.scheduling import FactualPlaylistStatus
-from core.models.selection import Dimension, SemanticItem
+from core.models.selection import Dimension, TimeOfDay, Weather
+from core.models.situation import Situation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.runtime.config_store import ConfigStore
@@ -47,7 +47,7 @@ def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_
         {
             "wallpaper_engine_path": str(executable),
             "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"}},
+            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
         }
     )
     ProfileStore(str(tmp_path)).commit(profile)
@@ -236,7 +236,7 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
     executable.touch()
     config = SchedulerConfig(
         wallpaper_engine_path=str(executable),
-        scenes={"day": SceneConfig(name="Day", playlist="DAY", associations=Association(SemanticItem.DAY))},
+        scenes={"day": SceneConfig(name="Day", playlist="DAY", situation=Situation(time=[TimeOfDay.DAY]))},
         evaluators=EvaluatorsConfig(weather=WeatherEvaluatorConfig(lat=31.23, lon=121.47)),
     )
 
@@ -289,7 +289,7 @@ def test_stop_with_timeout_records_reason_once_even_when_worker_is_blocked(tmp_p
         {
             "wallpaper_engine_path": str(executable),
             "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"}},
+            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
         }
     )
     ProfileStore(str(tmp_path)).commit(initial)
@@ -344,7 +344,7 @@ def test_scheduler_rebuilds_fresh_engine_when_replacement_migration_fails(
         {
             "wallpaper_engine_path": str(executable),
             "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"}},
+            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
         }
     )
     ProfileStore(str(tmp_path)).commit(initial)
@@ -421,8 +421,8 @@ def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Pat
             "wallpaper_engine_path": str(executable),
             "weather": {"location": {"latitude": 31, "longitude": 121}},
             "scenes": {
-                "rain": {"name": "雨天", "associations": {"weather": ["rain"]}, "playlist": "RAIN"},
-                "work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"},
+                "rain": {"name": "雨天", "situation": {"weather": ["rain"]}, "playlist": "RAIN"},
+                "work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"},
             },
         }
     )
@@ -448,8 +448,8 @@ def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Pat
     event_logger = JsonlEventLogger(str(tmp_path), session_id="weather00001")
     first = Scheduler(manager, event_logger, app_version="1.2.3")
     first.initialize()
-    fresh_claim = first.engine.selector.select(drizzle_at(0)).evaluations[Dimension.WEATHER].signal_for(SemanticItem.RAIN).claim
-    aged_claim = first.engine.selector.select(drizzle_at(12)).evaluations[Dimension.WEATHER].signal_for(SemanticItem.RAIN).claim
+    fresh_claim = first.engine.selector.select(drizzle_at(0)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
+    aged_claim = first.engine.selector.select(drizzle_at(12)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
     first.engine.save_persisted_state()
 
     first.pause(60)
@@ -457,7 +457,7 @@ def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Pat
 
     restored = Scheduler(manager, event_logger, app_version="1.2.3")
     restored.initialize()
-    restored_claim = restored.engine.selector.select(drizzle_at(19)).evaluations[Dimension.WEATHER].signal_for(SemanticItem.RAIN).claim
+    restored_claim = restored.engine.selector.select(drizzle_at(19)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
 
     assert not restored.paused
     assert 0.0 < restored_claim < aged_claim < fresh_claim

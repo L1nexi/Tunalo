@@ -3,21 +3,24 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from configurations.runtime_models import TimingConfig
-from core.models.association import Association
 from core.models.scene import Scenes
 from core.models.scheduling import TimingEvaluation, TimingState
+from core.models.selection import Dimension
+from core.models.situation import Situation
 
 
 class TimingControl:
     def __init__(
         self,
         config: TimingConfig,
-        scene_associations: Mapping[str, Association],
+        scene_situations: Mapping[str, Situation],
         clock: Callable[[], float],
     ) -> None:
         self._clock = clock
         self._cycle_interval = config.cycle_interval
-        self._reference_distance = sum(len(association) for association in scene_associations.values()) / (4 * len(scene_associations))
+        self._reference_distance = sum(len(situation.dimensions) for situation in scene_situations.values()) / (
+            len(Dimension) * len(scene_situations)
+        )
         now = clock()
         self._startup_end = now + config.startup_delay
         self._last_success_time = now

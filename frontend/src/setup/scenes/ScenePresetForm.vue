@@ -15,11 +15,11 @@ import {
   FieldTitle,
 } from "@/components/ui/field"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { COPY, associationSummary } from "@/setup/copy"
+import { COPY, situationSummary } from "@/setup/copy"
 import { copyScene } from "@/setup/profile/model"
 import { PRESET_GROUPS, SCENE_PRESETS } from "./presets"
 import type { ScenePreset, ScenePresetGroup, ScenePresetId } from "./presets"
-import { associationKey } from "./associations"
+import { situationKey } from "./situation"
 import ScenePlaylistField from "./ScenePlaylistField.vue"
 
 const props = defineProps<{
@@ -39,7 +39,7 @@ watch(
 )
 const presets = computed(() => SCENE_PRESETS[group.value])
 const existing = computed(
-  () => new Set(Object.values(props.scenes).map((scene) => associationKey(scene.associations))),
+  () => new Set(Object.values(props.scenes).map((scene) => situationKey(scene.situation))),
 )
 const selectable = computed(() => presets.value.filter((preset) => !isAdded(preset)))
 const allSelected = computed(
@@ -47,7 +47,7 @@ const allSelected = computed(
 )
 
 function isAdded(preset: ScenePreset): boolean {
-  return existing.value.has(associationKey(preset.associations))
+  return existing.value.has(situationKey(preset.situation))
 }
 
 function selectPreset(id: ScenePresetId, checked: boolean | "indeterminate"): void {
@@ -74,7 +74,7 @@ function save(): void {
       .map((preset) =>
         copyScene({
           name: copy.value.presetNames[preset.id],
-          associations: preset.associations,
+          situation: preset.situation,
           playlist: playlist.value,
         }),
       ),
@@ -124,9 +124,9 @@ function save(): void {
               <FieldContent>
                 <FieldTitle>{{ copy.presetNames[preset.id] }}</FieldTitle>
                 <FieldDescription
-                  v-if="Object.keys(preset.associations).length > 1 && associationSummary(preset.associations, locale) !== copy.presetNames[preset.id]"
+                  v-if="Object.keys(preset.situation).length > 1 && situationSummary(preset.situation, locale) !== copy.presetNames[preset.id]"
                 >
-                  {{ associationSummary(preset.associations, locale) }}
+                  {{ situationSummary(preset.situation, locale) }}
                 </FieldDescription>
                 <span v-if="isAdded(preset)" class="text-sm text-muted-foreground">{{ copy.alreadyAdded }}</span>
               </FieldContent>

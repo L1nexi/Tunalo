@@ -3,11 +3,11 @@ from __future__ import annotations
 import pytest
 
 from configurations.runtime_models import DisturbanceConfig, TimingConfig
-from core.models.association import Association
 from core.models.context import Context
 from core.models.scene import Scenes
 from core.models.scheduling import Action, Blocker, DecisionMode, FactualPlaylistState, FactualPlaylistStatus
-from core.models.selection import Selection, SemanticItem
+from core.models.selection import Activity, Selection, TimeOfDay, Weather
+from core.models.situation import Situation
 from core.runtime.controller import Controller
 from core.runtime.deduce_mode import deduce_mode
 
@@ -30,8 +30,8 @@ def _controller(
         TimingConfig(startup_delay=startup_delay, cycle_interval=900),
         DisturbanceConfig(idle_threshold=idle_threshold, cpu_threshold=80),
         {
-            "day_work": Association(SemanticItem.DAY, SemanticItem.WORK),
-            "rain": Association(SemanticItem.RAIN),
+            "day_work": Situation(time=[TimeOfDay.DAY], activity=[Activity.WORK]),
+            "rain": Situation(weather=[Weather.RAIN]),
         },
         clock=clock,
     )
@@ -221,26 +221,26 @@ def test_controller_configuration_replacement_preserves_successful_distribution_
 
 
 @pytest.mark.parametrize(
-    "scene_associations",
+    "scene_situations",
     [
         {
-            "day_work": Association(SemanticItem.DAY, SemanticItem.WORK),
-            "rain": Association(SemanticItem.RAIN),
+            "day_work": Situation(time=[TimeOfDay.DAY], activity=[Activity.WORK]),
+            "rain": Situation(weather=[Weather.RAIN]),
         },
         {
-            "day_work": Association(SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.WORK, SemanticItem.LEISURE),
-            "rain": Association(SemanticItem.RAIN, SemanticItem.SNOW),
+            "day_work": Situation(time=[TimeOfDay.DAY, TimeOfDay.SUNSET], activity=[Activity.WORK, Activity.LEISURE]),
+            "rain": Situation(weather=[Weather.RAIN, Weather.SNOW]),
         },
     ],
 )
 def test_controller_keeps_the_same_switch_time_when_only_same_variable_alternatives_are_added(
-    scene_associations: dict[str, Association],
+    scene_situations: dict[str, Situation],
 ) -> None:
     clock = MutableClock(100.0)
     controller = Controller(
         TimingConfig(startup_delay=0, cycle_interval=900),
         DisturbanceConfig(idle_threshold=0, cpu_threshold=80),
-        scene_associations,
+        scene_situations,
         clock=clock,
     )
     controller.notify_executed(

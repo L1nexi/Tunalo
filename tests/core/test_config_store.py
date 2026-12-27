@@ -39,7 +39,7 @@ def _profile(wallpaper_engine_path: str, *, playlist: str = "WORK", scene_name: 
                     "longitude": 121.4737,
                 },
             },
-            "scenes": {"day_work": {"name": scene_name, "associations": {"time": ["day"], "activity": ["work"]}, "playlist": playlist}},
+            "scenes": {"day_work": {"name": scene_name, "situation": {"time": ["day"], "activity": ["work"]}, "playlist": playlist}},
         }
     )
 

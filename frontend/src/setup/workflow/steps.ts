@@ -47,7 +47,7 @@ export function evaluateSteps(
   const available = new Set(playlists.map((playlist) => playlist.name))
   const assignments = Object.values(draft.scenes)
   const scenesValid =
-    assignments.length > 0 && assignments.every((scene) => scene.name.trim().length > 0 && Object.values(scene.associations).some((items) => items.length > 0) && playlistBindingStatus(scene.playlist, available) === "bound")
+    assignments.length > 0 && assignments.every((scene) => scene.name.trim().length > 0 && Object.values(scene.situation).some((cues) => cues.length > 0) && playlistBindingStatus(scene.playlist, available) === "bound")
   const conflicts = activityConflicts(draft)
 
   return {

@@ -5,7 +5,7 @@ import type { Locale, PlaylistScanResult, SceneProfile } from "@/api/profile"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldError } from "@/components/ui/field"
-import { COPY, associationSummary } from "@/setup/copy"
+import { COPY, situationSummary } from "@/setup/copy"
 import { playlistBindingStatus } from "@/setup/profile/model"
 import PlaylistPicker from "./PlaylistPicker.vue"
 
@@ -44,7 +44,7 @@ const invalid = computed(() => props.attempted && playlistBindingStatus(props.sc
       <div class="flex min-w-0 flex-col gap-1.5">
         <p class="break-words text-sm font-medium">{{ scene.name }}</p>
         <p class="text-xs leading-relaxed text-muted-foreground">
-          {{ associationSummary(scene.associations, locale) }}
+          {{ situationSummary(scene.situation, locale) }}
         </p>
       </div>
     </div>

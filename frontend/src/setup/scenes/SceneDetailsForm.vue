@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue"
-import type { Dimension, Locale, PlaylistScanResult, SceneProfile, SemanticItem } from "@/api/profile"
+import type { Dimension, DimensionCues, Locale, PlaylistScanResult, SceneProfile } from "@/api/profile"
 import { Button } from "@/components/ui/button"
 import { DialogFooter } from "@/components/ui/dialog"
 import {
@@ -13,9 +13,9 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { COPY, associationSummary } from "@/setup/copy"
+import { COPY, situationSummary } from "@/setup/copy"
 import { copyScene, sceneFingerprint } from "@/setup/profile/model"
-import { SCENE_ITEMS, SCENE_VARIABLES } from "./associations"
+import { SCENE_CUES, SCENE_DIMENSIONS } from "./situation"
 import ScenePlaylistField from "./ScenePlaylistField.vue"
 
 const props = defineProps<{
@@ -26,11 +26,11 @@ const props = defineProps<{
 const emit = defineEmits<{ cancel: []; save: [scene: SceneProfile]; dirty: [changed: boolean] }>()
 const copy = computed(() => COPY[props.locale].scenes)
 const draft = ref<SceneProfile>(
-  props.scene === null ? { name: "", associations: {}, playlist: "" } : copyScene(props.scene),
+  props.scene === null ? { name: "", situation: {}, playlist: "" } : copyScene(props.scene),
 )
 const nameEdited = ref(props.scene !== null)
 const attempted = ref(false)
-const summary = computed(() => associationSummary(draft.value.associations, props.locale))
+const summary = computed(() => situationSummary(draft.value.situation, props.locale))
 const baseline = sceneFingerprint({ scene: draft.value })
 
 watch(
@@ -44,10 +44,26 @@ function updateName(value: string | number): void {
   nameEdited.value = true
 }
 
-function setItems(variable: Dimension, value: unknown): void {
-  const items = value as SemanticItem[]
-  if (items.length) draft.value.associations[variable] = items
-  else delete draft.value.associations[variable]
+function setCues(dimension: Dimension, value: unknown): void {
+  const cues = value as string[]
+  if (!cues.length) {
+    delete draft.value.situation[dimension]
+  } else {
+    switch (dimension) {
+      case "weather":
+        draft.value.situation.weather = cues as DimensionCues["weather"][]
+        break
+      case "activity":
+        draft.value.situation.activity = cues as DimensionCues["activity"][]
+        break
+      case "time":
+        draft.value.situation.time = cues as DimensionCues["time"][]
+        break
+      case "season":
+        draft.value.situation.season = cues as DimensionCues["season"][]
+        break
+    }
+  }
   if (!nameEdited.value) draft.value.name = summary.value
 }
 
@@ -89,22 +105,22 @@ async function save(): Promise<void> {
         <FieldLegend class="sr-only">{{ copy.association }}</FieldLegend>
         <FieldGroup>
           <FieldGroup class="grid gap-5 sm:grid-cols-2">
-            <Field v-for="variable in SCENE_VARIABLES" :key="variable">
+            <Field v-for="dimension in SCENE_DIMENSIONS" :key="dimension">
               <div class="flex items-center justify-between gap-3">
-                <FieldLabel :id="`scene-${variable}-label`">{{ copy.groups[variable] }}</FieldLabel>
+                <FieldLabel :id="`scene-${dimension}-label`">{{ copy.groups[dimension] }}</FieldLabel>
               </div>
               <ToggleGroup
                 type="multiple"
                 variant="outline"
                 :spacing="2"
                 class="flex-wrap"
-                :aria-labelledby="`scene-${variable}-label`"
+                :aria-labelledby="`scene-${dimension}-label`"
                 :aria-invalid="attempted && !summary"
-                :model-value="draft.associations[variable] ?? []"
-                @update:model-value="setItems(variable, $event)"
+                :model-value="draft.situation[dimension] ?? []"
+                @update:model-value="setCues(dimension, $event)"
               >
-                <ToggleGroupItem v-for="item in SCENE_ITEMS[variable]" :key="item" :value="item">
-                  {{ copy.semanticLabels[item] }}
+                <ToggleGroupItem v-for="cue in SCENE_CUES[dimension]" :key="cue" :value="cue">
+                  {{ copy.semanticLabels[cue] }}
                 </ToggleGroupItem>
               </ToggleGroup>
             </Field>

@@ -48,13 +48,13 @@ def _positive_ranking(values: dict[str, float]) -> dict[str, float]:
 def _format_signals(evaluations: Mapping[Dimension, DimensionEvaluation]) -> dict[str, dict[str, SignalDto]]:
     formatted: dict[str, dict[str, SignalDto]] = {}
     for dimension, evaluation in evaluations.items():
-        items = {
-            item.value: SignalDto(fit=round(float(signal.fit), 4), claim=round(float(signal.claim), 4))
-            for item, signal in evaluation.signals.items()
+        signals = {
+            cue.value: SignalDto(fit=round(float(signal.fit), 4), claim=round(float(signal.claim), 4))
+            for cue, signal in evaluation.signals.items()
             if signal.fit != 0.0 or signal.claim != 0.0
         }
-        if items:
-            formatted[dimension.value] = items
+        if signals:
+            formatted[dimension.value] = signals
     return formatted
 
 
@@ -309,7 +309,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             selection=SelectionExplanationDto(
                 reason=selection.reason,
                 dimension_budgets={dimension: _round_float(budget) for dimension, budget in selection.dimension_budgets.items()},
-                excluded_scenes={scene_id: sorted(items) for scene_id, items in selection.excluded_scenes.items()},
+                excluded_scenes={scene_id: sorted(cues) for scene_id, cues in selection.excluded_scenes.items()},
                 suppressed_scenes={scene_id: _round_float(compat) for scene_id, compat in selection.scene_compat.items() if 0.0 < compat < 1.0},
             ),
             timing=_timing_evaluation(decision.timing),

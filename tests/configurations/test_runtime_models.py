@@ -17,8 +17,8 @@ def compiled_profile() -> SchedulerConfig:
                 "wallpaper_engine_path": "C:/Users/Someone/Private/wallpaper64.exe",
                 "weather": {"location": {"name": "上海", "latitude": 31.2304, "longitude": 121.4737}},
                 "scenes": {
-                    "day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
-                    "rain": {"name": "雨天", "associations": {"weather": ["snow", "rain"]}, "playlist": "RAIN"},
+                    "day_work": {"name": "日间工作", "situation": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
+                    "rain": {"name": "雨天", "situation": {"weather": ["snow", "rain"]}, "playlist": "RAIN"},
                 },
                 "matching": {"preference_tiers": [["weather"], ["activity", "time"]]},
                 "disturbance": {"startup_grace_seconds": 30, "idle_before_switch_seconds": 45, "cycle_interval_minutes": 20},
@@ -33,8 +33,8 @@ def test_diagnostic_summary_describes_the_parameters_a_tick_depends_on() -> None
 
     assert summary == {
         "scenes": {
-            "day_work": {"name": "日间工作", "playlist": "WORK", "associations": {"time": ["day"], "activity": ["work"]}},
-            "rain": {"name": "雨天", "playlist": "RAIN", "associations": {"weather": ["rain", "snow"]}},
+            "day_work": {"name": "日间工作", "playlist": "WORK", "situation": {"time": ["day"], "activity": ["work"]}},
+            "rain": {"name": "雨天", "playlist": "RAIN", "situation": {"weather": ["rain", "snow"]}},
         },
         "matching": {
             "preference_tiers": [["weather"], ["activity", "time"]],

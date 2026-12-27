@@ -27,7 +27,7 @@ class ProfileCompiler:
             wallpaper_engine_path=profile.wallpaper_engine_path,
             scenes={
                 scene_id: SceneConfig(
-                    name=scene.name, playlist=scene.playlist, associations=scene.associations, item_count=item_counts.get(scene.playlist, 0)
+                    name=scene.name, playlist=scene.playlist, situation=scene.situation, item_count=item_counts.get(scene.playlist, 0)
                 )
                 for scene_id, scene in profile.scenes.items()
             },

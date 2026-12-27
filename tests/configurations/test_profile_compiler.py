@@ -10,7 +10,7 @@ from configurations.profile_compiler import ProfileCompiler
 from configurations.profile_store import ProfileStore
 from core.evaluators import ActivityEvaluator, SeasonEvaluator, TimeEvaluator, WeatherEvaluator
 from core.models.context import Context, WeatherData, WindowData
-from core.models.selection import Dimension, DimensionEvaluation, SemanticItem, Signal
+from core.models.selection import Activity, Dimension, DimensionEvaluation, Signal, TimeOfDay, Weather
 from core.models.weather import WeatherType
 from core.runtime.selector import Selector
 
@@ -21,9 +21,9 @@ def profile(**overrides) -> Profile:
         "language": "zh",
         "weather": {"location": {"latitude": 31.23, "longitude": 121.47}},
         "scenes": {
-            "day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
-            "rain": {"name": "雨天", "associations": {"weather": ["rain"]}, "playlist": "RAIN"},
-            "summer": {"name": "夏季", "associations": {"season": ["summer"]}, "playlist": "SUMMER"},
+            "day_work": {"name": "日间工作", "situation": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
+            "rain": {"name": "雨天", "situation": {"weather": ["rain"]}, "playlist": "RAIN"},
+            "summer": {"name": "夏季", "situation": {"season": ["summer"]}, "playlist": "SUMMER"},
         },
     }
     return Profile.model_validate(values | overrides)
@@ -37,7 +37,7 @@ def selector_for(user_profile: Profile, counts: dict[str, int]) -> Selector:
         SeasonEvaluator(config.evaluators.season),
         WeatherEvaluator(config.evaluators.weather),
     ]
-    return Selector({scene_id: scene.associations for scene_id, scene in config.scenes.items()}, evaluators, config.matching)
+    return Selector({scene_id: scene.situation for scene_id, scene in config.scenes.items()}, evaluators, config.matching)
 
 
 @pytest.mark.parametrize("tiers", [[[]], [["activity"], ["activity"]], [["time", "time"]], [["unknown"]]])
@@ -91,13 +91,13 @@ def test_product_defaults_satisfy_stronger_rain_budget_constraint():
 
     config = ProfileCompiler.compile(profile(matching={"preference_tiers": [["weather", "activity", "time"]]}))
     evaluations = [
-        DimensionEvaluation(dimension=Dimension.WEATHER, signals={SemanticItem.RAIN: Signal(fit=1.0, claim=0.95)}),
-        DimensionEvaluation(dimension=Dimension.ACTIVITY, signals={SemanticItem.WORK: Signal(fit=1.0, claim=0.4)}),
-        DimensionEvaluation(dimension=Dimension.TIME, signals={SemanticItem.DAY: Signal(fit=1.0, claim=0.4)}),
+        DimensionEvaluation(dimension=Dimension.WEATHER, signals={Weather.RAIN: Signal(fit=1.0, claim=0.95)}),
+        DimensionEvaluation(dimension=Dimension.ACTIVITY, signals={Activity.WORK: Signal(fit=1.0, claim=0.4)}),
+        DimensionEvaluation(dimension=Dimension.TIME, signals={TimeOfDay.DAY: Signal(fit=1.0, claim=0.4)}),
     ]
     result = calculate_distribution(
         evaluations,
-        {scene_id: scene.associations for scene_id, scene in config.scenes.items()},
+        {scene_id: scene.situation for scene_id, scene in config.scenes.items()},
         config.matching.preference_tiers,
     )
     assert result.probabilities["rain"] > result.probabilities["day_work"]
@@ -117,12 +117,12 @@ def test_user_activity_rules_replace_defaults_and_classify_all_four_groups(
 ) -> None:
     selector = selector_for(profile(activity=activity), {})
     result = selector.select(Context(window=WindowData(process=process, title=title)))
-    assert result.evaluations[Dimension.ACTIVITY].signal_for(SemanticItem(expected)).fit > 0
+    assert result.evaluations[Dimension.ACTIVITY].signal_for(Activity(expected)).fit > 0
     # Product-only rules must not sneak into a custom classifier.
     unrelated = selector_for(profile(activity=activity), {}).select(Context(window=WindowData(process="vlc.exe")))
     activity_eval = unrelated.evaluations[Dimension.ACTIVITY]
-    assert activity_eval.signal_for(SemanticItem.WORK).fit == 0
-    assert activity_eval.signal_for(SemanticItem.LEISURE).fit == 0
+    assert activity_eval.signal_for(Activity.WORK).fit == 0
+    assert activity_eval.signal_for(Activity.LEISURE).fit == 0
 
 
 @pytest.mark.parametrize(
@@ -149,7 +149,7 @@ def test_custom_activity_rules_survive_profile_store_round_trip(tmp_path: Path, 
     before = selector_for(current, {}).select(context)
     after = selector_for(restored, {}).select(context)
     assert after.evaluations[Dimension.ACTIVITY].signals == before.evaluations[Dimension.ACTIVITY].signals
-    assert after.evaluations[Dimension.ACTIVITY].signal_for(SemanticItem(supported_item)).fit > 0
+    assert after.evaluations[Dimension.ACTIVITY].signal_for(Activity(supported_item)).fit > 0
 
 
 @pytest.mark.parametrize(
@@ -170,5 +170,5 @@ def test_absent_or_empty_activity_rules_classify_nothing_after_reload(tmp_path: 
     for window in [WindowData(process="code.exe", title="Visual Studio Code"), WindowData(process="vlc.exe", title="YouTube")]:
         result = selector.select(Context(window=window))
         activity_eval = result.evaluations[Dimension.ACTIVITY]
-        assert activity_eval.signal_for(SemanticItem.WORK).fit == 0
-        assert activity_eval.signal_for(SemanticItem.LEISURE).fit == 0
+        assert activity_eval.signal_for(Activity.WORK).fit == 0
+        assert activity_eval.signal_for(Activity.LEISURE).fit == 0

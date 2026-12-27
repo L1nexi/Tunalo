@@ -4,10 +4,10 @@ import time
 from collections.abc import Callable, Mapping
 
 from configurations.runtime_models import DisturbanceConfig, TimingConfig
-from core.models.association import Association
 from core.models.context import Context
 from core.models.scheduling import Action, Decision, DecisionMode, TimingState
 from core.models.selection import Selection
+from core.models.situation import Situation
 from core.runtime.disturbance import DisturbanceControl
 from core.runtime.timing import TimingControl
 
@@ -17,10 +17,10 @@ class Controller:
         self,
         timing: TimingConfig,
         disturbance: DisturbanceConfig,
-        scene_associations: Mapping[str, Association],
+        scene_situations: Mapping[str, Situation],
         clock: Callable[[], float] | None = None,
     ) -> None:
-        self._timing = TimingControl(timing, scene_associations, clock if clock is not None else time.monotonic)
+        self._timing = TimingControl(timing, scene_situations, clock if clock is not None else time.monotonic)
         self._disturbance = DisturbanceControl(disturbance)
 
     def decide_action(

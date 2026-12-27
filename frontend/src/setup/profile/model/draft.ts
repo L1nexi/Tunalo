@@ -5,7 +5,7 @@ import { copyScenes, sortedScenes } from "./scenes"
 import { DISTURBANCE_PRESETS, requireNonNegativeInteger } from "./timing"
 
 export interface ProfileDraft {
-  version: 4
+  version: 5
   setup_complete: true
   wallpaper_engine_path: string
   language: Locale | null
@@ -30,7 +30,7 @@ export interface ProfileDraft {
 export function createProfileDraft(profile: Profile | null, locale: Locale): ProfileDraft {
   if (profile !== null) {
     return {
-      version: 4,
+      version: 5,
       setup_complete: true,
       wallpaper_engine_path: profile.wallpaper_engine_path,
       language: profile.language,
@@ -48,7 +48,7 @@ export function createProfileDraft(profile: Profile | null, locale: Locale): Pro
   }
 
   return {
-    version: 4,
+    version: 5,
     setup_complete: true,
     wallpaper_engine_path: "",
     language: locale,
@@ -83,7 +83,7 @@ export function buildProfile(draft: ProfileDraft): Profile {
   if (!hasValidPreferences(draft.matching)) throw new Error("invalid_preference_tiers")
 
   return {
-    version: 4,
+    version: 5,
     setup_complete: true,
     wallpaper_engine_path: draft.wallpaper_engine_path,
     language: draft.language,

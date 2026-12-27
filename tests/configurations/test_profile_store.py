@@ -10,6 +10,7 @@ from configurations.profile_store import (
     PROFILE_FILE_NAME,
     ProfileStore,
     ProfileStoreError,
+    UnsupportedProfileVersion,
 )
 
 
@@ -24,7 +25,7 @@ def _profile(*, playlist: str = "WORK") -> Profile:
                     "longitude": 121.4737,
                 },
             },
-            "scenes": {"day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": playlist}},
+            "scenes": {"day_work": {"name": "日间工作", "situation": {"time": ["day"], "activity": ["work"]}, "playlist": playlist}},
         }
     )
 
@@ -42,9 +43,9 @@ def test_profile_store_commit_round_trips_scene_definition(tmp_path):
 
     assert store.load() == committed
     payload = json.loads((tmp_path / PROFILE_FILE_NAME).read_text(encoding="utf-8"))
-    assert payload["version"] == 4
+    assert payload["version"] == 5
     assert payload["weather"] == {"location": {"name": "上海", "latitude": 31.2304, "longitude": 121.4737}}
-    assert payload["scenes"]["day_work"] == {"name": "日间工作", "playlist": "WORK", "associations": {"time": ["day"], "activity": ["work"]}}
+    assert payload["scenes"]["day_work"] == {"name": "日间工作", "playlist": "WORK", "situation": {"time": ["day"], "activity": ["work"]}}
 
 
 def test_profile_store_commit_replaces_previous_profile(tmp_path):
@@ -74,3 +75,20 @@ def test_profile_store_failed_replace_preserves_previous_profile(tmp_path):
             store.commit(_profile(playlist="NEW"))
 
     assert store.load() == current
+
+
+def test_profile_store_rejects_legacy_v4_profile(tmp_path):
+    legacy = {
+        "version": 4,
+        "setup_complete": True,
+        "wallpaper_engine_path": r"C:\Wallpaper Engine\wallpaper64.exe",
+        "weather": {"location": {"name": "上海", "latitude": 31.2304, "longitude": 121.4737}},
+        "scenes": {"day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"}},
+    }
+    (tmp_path / PROFILE_FILE_NAME).write_text(json.dumps(legacy), encoding="utf-8")
+    store = ProfileStore(str(tmp_path))
+
+    with pytest.raises(UnsupportedProfileVersion) as exc:
+        store.load()
+
+    assert (exc.value.version, exc.value.supported_version) == (4, 5)

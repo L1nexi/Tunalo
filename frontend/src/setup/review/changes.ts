@@ -1,5 +1,5 @@
 import type { Locale } from "@/api/profile"
-import { COPY, associationSummary, preferenceSummary } from "../copy"
+import { COPY, preferenceSummary, situationSummary } from "../copy"
 import type { StepId } from "@/setup/workflow/steps"
 import type { ProfileDraft } from "@/setup/profile/model"
 import { reviewLocation } from "./summary"
@@ -34,7 +34,7 @@ export function describeProfileChanges(
   for (const id of new Set([...Object.keys(before.scenes), ...Object.keys(after.scenes)])) {
     const describe = (scene: ProfileDraft["scenes"][string] | undefined) =>
       scene
-        ? `${scene.name} · ${associationSummary(scene.associations, locale)} · ${scene.playlist || copy.review.awaitingPlaylist}`
+        ? `${scene.name} · ${situationSummary(scene.situation, locale)} · ${scene.playlist || copy.review.awaitingPlaylist}`
         : copy.review.disabled
     add(
       "scenes",

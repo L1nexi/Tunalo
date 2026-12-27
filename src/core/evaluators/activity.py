@@ -10,7 +10,7 @@ from configurations.runtime_models import ActivityEvaluatorConfig
 from core.evaluators.base import Evaluator
 from core.models.activity_target import normalize_match_text, normalize_process_name
 from core.models.context import Context
-from core.models.selection import ActivityDetails, Dimension, DimensionEvaluation, SemanticItem, Signal
+from core.models.selection import Activity, ActivityDetails, Dimension, DimensionEvaluation, Signal
 
 _MATCH_SOURCE_PRIORITY = {
     "process": 0,
@@ -122,18 +122,18 @@ class ActivityEvaluator(Evaluator):
         self._intent += _ALPHA_ACTIVE * (target - self._intent)
         self._belief += _ALPHA_ACTIVE * (self._intent - self._belief)
 
-    def _build_signals(self) -> dict[SemanticItem, Signal]:
+    def _build_signals(self) -> dict[Activity, Signal]:
         if self._belief > 0.0:
             magnitude = self._belief
             return {
-                SemanticItem.WORK: Signal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
-                SemanticItem.LEISURE: Signal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
+                Activity.WORK: Signal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
+                Activity.LEISURE: Signal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
             }
         if self._belief < 0.0:
             magnitude = -self._belief
             return {
-                SemanticItem.LEISURE: Signal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
-                SemanticItem.WORK: Signal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
+                Activity.LEISURE: Signal(fit=magnitude, claim=_CLAIM_CAP * magnitude),
+                Activity.WORK: Signal(fit=-min(1.0, magnitude / _NEGATIVE_FULL_EXCLUSION), claim=0.0),
             }
         return {}
 

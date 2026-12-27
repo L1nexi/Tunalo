@@ -31,11 +31,11 @@ const announcement = ref("")
 const zones = computed(() => [
   ...props.layers.map((layer, index) => ({
     id: String(layer.id), label: copy.value.layer(index + 1),
-    variables: DIMENSIONS.filter((variable) => layer.variables.includes(variable)),
+    variables: DIMENSIONS.filter((dimension) => layer.variables.includes(dimension)),
   })),
   {
     id: "unassigned", label: copy.value.unassigned,
-    variables: DIMENSIONS.filter((variable) => !props.layers.some((layer) => layer.variables.includes(variable))),
+    variables: DIMENSIONS.filter((dimension) => !props.layers.some((layer) => layer.variables.includes(dimension))),
   },
 ])
 

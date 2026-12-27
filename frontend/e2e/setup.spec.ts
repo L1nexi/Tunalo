@@ -76,7 +76,7 @@ test("检查页显示路径、测试状态、坐标及两类 Activity 规则数"
   await expect(page.getByText(/^验证时间：/)).toBeVisible()
 })
 
-test("首次设置提交第 4 版配置与空偏好、空活动规则", async ({ page }) => {
+test("首次设置提交第 5 版配置与空偏好、空活动规则", async ({ page }) => {
   await mockSetupApi(page, false)
   await page.goto("/?locale=zh&test=1")
   await expect(page.getByRole("table", { name: "播放列表及对应壁纸数量" })).toBeVisible()
@@ -91,7 +91,7 @@ test("首次设置提交第 4 版配置与空偏好、空活动规则", async ({
   const response = page.waitForResponse((item) => new URL(item.url()).pathname === "/api/profile" && item.request().method() === "POST")
   await page.getByRole("button", { name: "完成设置", exact: true }).click()
   const saved = (await response).request().postDataJSON()
-  expect(saved.version).toBe(4)
+  expect(saved.version).toBe(5)
   expect(saved.weather).toEqual({ location: { latitude: 31, longitude: 121 } })
   expect(saved.matching).toEqual({ preference_tiers: [] })
   expect(saved.activity).toEqual({ work_processes: [], leisure_processes: [], work_title_keywords: [], leisure_title_keywords: [] })

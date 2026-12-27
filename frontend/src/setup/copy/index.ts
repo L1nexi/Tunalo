@@ -36,6 +36,6 @@ const en = {
 export const COPY = { zh, en } satisfies Record<Locale, typeof zh>;
 
 export { DIMENSION_LABELS } from "./context-labels";
-export { associationSummary, preferenceSummary } from "./formatters";
+export { preferenceSummary, situationSummary } from "./formatters";
 export { DISTURBANCE_LABELS } from "./preferences";
 export { ZH_WEATHER_SAVE_PROMPT } from "./weather";

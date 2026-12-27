@@ -11,6 +11,7 @@ import requests
 from configurations.runtime_models import WeatherEvaluatorConfig
 from core.evaluators.weather import WeatherEvaluator
 from core.models.context import Context
+from core.models.selection import Weather
 from core.models.weather import WeatherType
 from core.sensors.weather import WeatherSensor
 from integrations.openmeteo import classify_weather_code
@@ -209,9 +210,7 @@ def test_failed_weather_refresh_keeps_cached_semantic_evidence(monkeypatch: pyte
     clock[0] = 1010.0
     respond_weather(weather_requests, RainResponse())
     cached = sensor.collect()
-    from core.models.selection import SemanticItem
-
-    cached_signal = WeatherEvaluator(_config()).evaluate(Context(weather=cached)).signal_for(SemanticItem.RAIN)
+    cached_signal = WeatherEvaluator(_config()).evaluate(Context(weather=cached)).signal_for(Weather.RAIN)
     assert cached_signal.fit == 1.0
     assert cached_signal.claim > 0.0
 
@@ -219,7 +218,7 @@ def test_failed_weather_refresh_keeps_cached_semantic_evidence(monkeypatch: pyte
     assert sensor.collect() == cached
     respond_weather(weather_requests, requests.Timeout("fixture timeout"))
     current = sensor.collect()
-    assert (current.last_success_at, WeatherEvaluator(_config()).evaluate(Context(weather=current)).signal_for(SemanticItem.RAIN)) == (
+    assert (current.last_success_at, WeatherEvaluator(_config()).evaluate(Context(weather=current)).signal_for(Weather.RAIN)) == (
         1010.0,
         cached_signal,
     )

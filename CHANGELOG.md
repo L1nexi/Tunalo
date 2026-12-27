@@ -11,6 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **配置格式与调度记录（破坏性变更）**：Profile 升为第 5 版，场景字段 `associations` 改为 `situation`（不自动迁移旧版 v4 配置）；事件日志与近期调度记录同步使用 `situation` 与 `dimension_budgets`。
 - **降水天气显著度**：全部雨、雪类天气（自轻毛毛雨、小雪、雪粒与小阵雪起）的正向支持值整体抬升至 `0.9` 以上，降水即可命中天气偏好层；中雨、中雪保留 `1.0` 参照锚点。
 - **活动离座衰减**：非全屏且连续 15 分钟无键鼠输入时，静止前台窗口不再累积活动证据并自然衰减回中性；全屏观影不受影响。
 - **实际播单探测记录（破坏性变更）**：事件日志与近期调度记录的 `factual_playlist` 以去重排序列表 `playlists` 取代原单值字段 `playlist`，并新增 `layout` 与 `display_count` 字段，便于在多播单冲突时查看完整探测结果。

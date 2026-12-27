@@ -6,7 +6,7 @@ const twoSceneProfile: Profile = {
   ...profile,
   scenes: {
     ...profile.scenes,
-    winter: { name: "冬季", playlist: "CASUAL_ANIME", associations: { season: ["winter"] } },
+    winter: { name: "冬季", playlist: "CASUAL_ANIME", situation: { season: ["winter"] } },
   },
 }
 

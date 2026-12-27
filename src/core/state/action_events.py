@@ -20,13 +20,13 @@ def _rounded(value: float | None) -> float | None:
 def _format_signals(evaluations: Mapping[Dimension, DimensionEvaluation]) -> dict[str, dict[str, dict[str, float]]]:
     formatted: dict[str, dict[str, dict[str, float]]] = {}
     for dimension, evaluation in evaluations.items():
-        items = {
-            item.value: {"fit": round(signal.fit, 4), "claim": round(signal.claim, 4)}
-            for item, signal in evaluation.signals.items()
+        signals = {
+            cue.value: {"fit": round(signal.fit, 4), "claim": round(signal.claim, 4)}
+            for cue, signal in evaluation.signals.items()
             if signal.fit != 0.0 or signal.claim != 0.0
         }
-        if items:
-            formatted[dimension.value] = items
+        if signals:
+            formatted[dimension.value] = signals
     return formatted
 
 
@@ -97,7 +97,7 @@ class ActionEventWriter:
             "selection": {
                 "reason": selection.reason,
                 "dimension_budgets": {dimension.value: _rounded(budget) for dimension, budget in selection.dimension_budgets.items()},
-                "excluded_scenes": {scene_id: sorted(item.value for item in items) for scene_id, items in selection.excluded_scenes.items()},
+                "excluded_scenes": {scene_id: sorted(cue.value for cue in cues) for scene_id, cues in selection.excluded_scenes.items()},
                 "suppressed_scenes": {scene_id: _rounded(compat) for scene_id, compat in selection.scene_compat.items() if 0.0 < compat < 1.0},
             },
             "timing": {

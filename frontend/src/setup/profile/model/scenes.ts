@@ -1,4 +1,4 @@
-import { DIMENSIONS, type SceneProfile } from "@/api/profile"
+import type { SceneProfile, SceneSituation } from "@/api/profile"
 import type { ProfileDraft } from "./draft"
 
 export function playlistBindingStatus(
@@ -9,12 +9,27 @@ export function playlistBindingStatus(
   return available.has(playlist) ? "bound" : "unavailable"
 }
 
+function copySituation(situation: SceneSituation, sort = false): SceneSituation {
+  const copy: SceneSituation = {}
+  const clone = <T extends string>(items: T[] | undefined): T[] | undefined => {
+    if (!items?.length) return undefined
+    return sort ? [...items].sort() : [...items]
+  }
+  const weather = clone(situation.weather)
+  const activity = clone(situation.activity)
+  const time = clone(situation.time)
+  const season = clone(situation.season)
+  if (weather) copy.weather = weather
+  if (activity) copy.activity = activity
+  if (time) copy.time = time
+  if (season) copy.season = season
+  return copy
+}
+
 export function copyScene(scene: SceneProfile): SceneProfile {
   return {
     ...scene,
-    associations: Object.fromEntries(
-      Object.entries(scene.associations).map(([variable, items]) => [variable, [...items]]),
-    ),
+    situation: copySituation(scene.situation),
   }
 }
 
@@ -31,12 +46,7 @@ export function sortedScenes(scenes: ProfileDraft["scenes"]): ProfileDraft["scen
         {
           name: scene.name,
           playlist: scene.playlist,
-          associations: Object.fromEntries(
-            DIMENSIONS.filter((variable) => scene.associations[variable]?.length).map((variable) => [
-              variable,
-              [...scene.associations[variable]!].sort(),
-            ]),
-          ),
+          situation: copySituation(scene.situation, true),
         },
       ]),
   )

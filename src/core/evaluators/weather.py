@@ -8,7 +8,7 @@ from typing import Any
 from configurations.runtime_models import WeatherEvaluatorConfig
 from core.evaluators.base import Evaluator
 from core.models.context import Context
-from core.models.selection import Dimension, DimensionEvaluation, SemanticItem, Signal, WeatherDetails
+from core.models.selection import Dimension, DimensionEvaluation, Signal, Weather, WeatherDetails
 from core.models.weather import WeatherType
 
 _WEAK_OPPOSITION = 0.25
@@ -21,62 +21,62 @@ _UPGRADE_DELTA = 0.15
 
 @dataclass(frozen=True)
 class _PrecipitationSpec:
-    item: SemanticItem
+    cue: Weather
     base_claim: float
 
 
-_SKY_SIGNALS: dict[WeatherType, dict[SemanticItem, Signal]] = {
+_SKY_SIGNALS: dict[WeatherType, dict[Weather, Signal]] = {
     WeatherType.CLEAR: {
-        SemanticItem.CLEAR: Signal(fit=1.0, claim=0.25),
-        SemanticItem.CLOUDY: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
-        SemanticItem.RAIN: Signal(fit=-1.0, claim=0.0),
-        SemanticItem.SNOW: Signal(fit=-1.0, claim=0.0),
+        Weather.CLEAR: Signal(fit=1.0, claim=0.25),
+        Weather.CLOUDY: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        Weather.RAIN: Signal(fit=-1.0, claim=0.0),
+        Weather.SNOW: Signal(fit=-1.0, claim=0.0),
     },
     WeatherType.MAINLY_CLEAR: {
-        SemanticItem.CLEAR: Signal(fit=0.75, claim=0.20),
-        SemanticItem.CLOUDY: Signal(fit=-_WEAK_OPPOSITION * 0.75, claim=0.0),
-        SemanticItem.RAIN: Signal(fit=-0.75, claim=0.0),
-        SemanticItem.SNOW: Signal(fit=-0.75, claim=0.0),
+        Weather.CLEAR: Signal(fit=0.75, claim=0.20),
+        Weather.CLOUDY: Signal(fit=-_WEAK_OPPOSITION * 0.75, claim=0.0),
+        Weather.RAIN: Signal(fit=-0.75, claim=0.0),
+        Weather.SNOW: Signal(fit=-0.75, claim=0.0),
     },
     WeatherType.PARTLY_CLOUDY: {
-        SemanticItem.CLEAR: Signal(fit=0.25, claim=0.10),
-        SemanticItem.CLOUDY: Signal(fit=0.25, claim=0.10),
-        SemanticItem.RAIN: Signal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
-        SemanticItem.SNOW: Signal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
+        Weather.CLEAR: Signal(fit=0.25, claim=0.10),
+        Weather.CLOUDY: Signal(fit=0.25, claim=0.10),
+        Weather.RAIN: Signal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
+        Weather.SNOW: Signal(fit=-(0.25 + _WEAK_OPPOSITION * 0.25), claim=0.0),
     },
     WeatherType.OVERCAST: {
-        SemanticItem.CLOUDY: Signal(fit=1.0, claim=0.25),
-        SemanticItem.CLEAR: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
-        SemanticItem.RAIN: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
-        SemanticItem.SNOW: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        Weather.CLOUDY: Signal(fit=1.0, claim=0.25),
+        Weather.CLEAR: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        Weather.RAIN: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+        Weather.SNOW: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
     },
     WeatherType.FOG: {},
 }
 
 _PRECIPITATION_SPECS: dict[WeatherType, _PrecipitationSpec] = {
-    WeatherType.LIGHT_DRIZZLE: _PrecipitationSpec(SemanticItem.RAIN, 0.35),
-    WeatherType.DRIZZLE: _PrecipitationSpec(SemanticItem.RAIN, 0.50),
-    WeatherType.DENSE_DRIZZLE: _PrecipitationSpec(SemanticItem.RAIN, 0.65),
-    WeatherType.LIGHT_FREEZING_DRIZZLE: _PrecipitationSpec(SemanticItem.RAIN, 0.35),
-    WeatherType.DENSE_FREEZING_DRIZZLE: _PrecipitationSpec(SemanticItem.RAIN, 0.65),
-    WeatherType.LIGHT_RAIN: _PrecipitationSpec(SemanticItem.RAIN, 0.65),
-    WeatherType.RAIN: _PrecipitationSpec(SemanticItem.RAIN, 0.80),
-    WeatherType.HEAVY_RAIN: _PrecipitationSpec(SemanticItem.RAIN, 0.90),
-    WeatherType.LIGHT_FREEZING_RAIN: _PrecipitationSpec(SemanticItem.RAIN, 0.65),
-    WeatherType.HEAVY_FREEZING_RAIN: _PrecipitationSpec(SemanticItem.RAIN, 0.90),
-    WeatherType.LIGHT_SNOW: _PrecipitationSpec(SemanticItem.SNOW, 0.45),
-    WeatherType.SNOW: _PrecipitationSpec(SemanticItem.SNOW, 0.80),
-    WeatherType.HEAVY_SNOW: _PrecipitationSpec(SemanticItem.SNOW, 0.90),
-    WeatherType.SNOW_GRAINS: _PrecipitationSpec(SemanticItem.SNOW, 0.35),
-    WeatherType.LIGHT_RAIN_SHOWER: _PrecipitationSpec(SemanticItem.RAIN, 0.65),
-    WeatherType.RAIN_SHOWER: _PrecipitationSpec(SemanticItem.RAIN, 0.85),
-    WeatherType.VIOLENT_RAIN_SHOWER: _PrecipitationSpec(SemanticItem.RAIN, 0.95),
-    WeatherType.LIGHT_SNOW_SHOWER: _PrecipitationSpec(SemanticItem.SNOW, 0.55),
-    WeatherType.HEAVY_SNOW_SHOWER: _PrecipitationSpec(SemanticItem.SNOW, 0.90),
-    WeatherType.THUNDERSTORM: _PrecipitationSpec(SemanticItem.RAIN, 0.95),
-    WeatherType.THUNDERSTORM_WITH_HAIL: _PrecipitationSpec(SemanticItem.RAIN, 0.95),
-    WeatherType.STRONG_THUNDERSTORM: _PrecipitationSpec(SemanticItem.RAIN, 0.98),
-    WeatherType.STRONG_THUNDERSTORM_WITH_HAIL: _PrecipitationSpec(SemanticItem.RAIN, 0.98),
+    WeatherType.LIGHT_DRIZZLE: _PrecipitationSpec(Weather.RAIN, 0.35),
+    WeatherType.DRIZZLE: _PrecipitationSpec(Weather.RAIN, 0.50),
+    WeatherType.DENSE_DRIZZLE: _PrecipitationSpec(Weather.RAIN, 0.65),
+    WeatherType.LIGHT_FREEZING_DRIZZLE: _PrecipitationSpec(Weather.RAIN, 0.35),
+    WeatherType.DENSE_FREEZING_DRIZZLE: _PrecipitationSpec(Weather.RAIN, 0.65),
+    WeatherType.LIGHT_RAIN: _PrecipitationSpec(Weather.RAIN, 0.65),
+    WeatherType.RAIN: _PrecipitationSpec(Weather.RAIN, 0.80),
+    WeatherType.HEAVY_RAIN: _PrecipitationSpec(Weather.RAIN, 0.90),
+    WeatherType.LIGHT_FREEZING_RAIN: _PrecipitationSpec(Weather.RAIN, 0.65),
+    WeatherType.HEAVY_FREEZING_RAIN: _PrecipitationSpec(Weather.RAIN, 0.90),
+    WeatherType.LIGHT_SNOW: _PrecipitationSpec(Weather.SNOW, 0.45),
+    WeatherType.SNOW: _PrecipitationSpec(Weather.SNOW, 0.80),
+    WeatherType.HEAVY_SNOW: _PrecipitationSpec(Weather.SNOW, 0.90),
+    WeatherType.SNOW_GRAINS: _PrecipitationSpec(Weather.SNOW, 0.35),
+    WeatherType.LIGHT_RAIN_SHOWER: _PrecipitationSpec(Weather.RAIN, 0.65),
+    WeatherType.RAIN_SHOWER: _PrecipitationSpec(Weather.RAIN, 0.85),
+    WeatherType.VIOLENT_RAIN_SHOWER: _PrecipitationSpec(Weather.RAIN, 0.95),
+    WeatherType.LIGHT_SNOW_SHOWER: _PrecipitationSpec(Weather.SNOW, 0.55),
+    WeatherType.HEAVY_SNOW_SHOWER: _PrecipitationSpec(Weather.SNOW, 0.90),
+    WeatherType.THUNDERSTORM: _PrecipitationSpec(Weather.RAIN, 0.95),
+    WeatherType.THUNDERSTORM_WITH_HAIL: _PrecipitationSpec(Weather.RAIN, 0.95),
+    WeatherType.STRONG_THUNDERSTORM: _PrecipitationSpec(Weather.RAIN, 0.98),
+    WeatherType.STRONG_THUNDERSTORM_WITH_HAIL: _PrecipitationSpec(Weather.RAIN, 0.98),
 }
 
 
@@ -104,10 +104,10 @@ class WeatherEvaluator(Evaluator):
         if weather_type in _PRECIPITATION_SPECS:
             spec = _PRECIPITATION_SPECS[weather_type]
             claim = self._evaluate_precipitation_claim(spec.base_claim, now)
-            signals = {
-                spec.item: Signal(fit=1.0, claim=claim),
-                SemanticItem.CLEAR: Signal(fit=-1.0, claim=0.0),
-                SemanticItem.CLOUDY: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
+            signals: dict[Weather, Signal] = {
+                spec.cue: Signal(fit=1.0, claim=claim),
+                Weather.CLEAR: Signal(fit=-1.0, claim=0.0),
+                Weather.CLOUDY: Signal(fit=-_WEAK_OPPOSITION, claim=0.0),
             }
             mapped = True
         elif weather_type in _SKY_SIGNALS:

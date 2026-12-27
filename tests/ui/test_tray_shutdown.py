@@ -59,7 +59,7 @@ def test_end_session_confirmed_stops_scheduler_with_os_shutdown_reason(tmp_path:
         {
             "wallpaper_engine_path": str(executable),
             "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "associations": {"activity": ["work"]}, "playlist": "WORK"}},
+            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
         }
     )
     ProfileStore(str(tmp_path)).commit(initial)

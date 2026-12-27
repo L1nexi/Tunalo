@@ -1,45 +1,45 @@
-import type { Dimension, SceneAssociations, SemanticItem } from "@/api/profile"
+import type { Cue, Dimension, SceneSituation } from "@/api/profile"
 
 export type ScenePresetGroup = Dimension | "time_activity"
 
 export type ScenePresetId =
-  | SemanticItem
+  | Cue
   | `${"day" | "night"}_${"work" | "leisure"}`
 
 export interface ScenePreset {
   id: ScenePresetId
-  associations: SceneAssociations
+  situation: SceneSituation
 }
 
 export const PRESET_GROUPS = ["season", "time", "activity", "weather", "time_activity"] as const
 
 export const SCENE_PRESETS: Record<ScenePresetGroup, ScenePreset[]> = {
   season: [
-    { id: "spring", associations: { season: ["spring"] } },
-    { id: "summer", associations: { season: ["summer"] } },
-    { id: "autumn", associations: { season: ["autumn"] } },
-    { id: "winter", associations: { season: ["winter"] } },
+    { id: "spring", situation: { season: ["spring"] } },
+    { id: "summer", situation: { season: ["summer"] } },
+    { id: "autumn", situation: { season: ["autumn"] } },
+    { id: "winter", situation: { season: ["winter"] } },
   ],
   time: [
-    { id: "dawn", associations: { time: ["dawn"] } },
-    { id: "day", associations: { time: ["day"] } },
-    { id: "sunset", associations: { time: ["sunset"] } },
-    { id: "night", associations: { time: ["night"] } },
+    { id: "dawn", situation: { time: ["dawn"] } },
+    { id: "day", situation: { time: ["day"] } },
+    { id: "sunset", situation: { time: ["sunset"] } },
+    { id: "night", situation: { time: ["night"] } },
   ],
   activity: [
-    { id: "work", associations: { activity: ["work"] } },
-    { id: "leisure", associations: { activity: ["leisure"] } },
+    { id: "work", situation: { activity: ["work"] } },
+    { id: "leisure", situation: { activity: ["leisure"] } },
   ],
   weather: [
-    { id: "clear", associations: { weather: ["clear"] } },
-    { id: "cloudy", associations: { weather: ["cloudy"] } },
-    { id: "rain", associations: { weather: ["rain"] } },
-    { id: "snow", associations: { weather: ["snow"] } },
+    { id: "clear", situation: { weather: ["clear"] } },
+    { id: "cloudy", situation: { weather: ["cloudy"] } },
+    { id: "rain", situation: { weather: ["rain"] } },
+    { id: "snow", situation: { weather: ["snow"] } },
   ],
   time_activity: [
-    { id: "day_work", associations: { time: ["day"], activity: ["work"] } },
-    { id: "day_leisure", associations: { time: ["day"], activity: ["leisure"] } },
-    { id: "night_work", associations: { time: ["night"], activity: ["work"] } },
-    { id: "night_leisure", associations: { time: ["night"], activity: ["leisure"] } },
+    { id: "day_work", situation: { time: ["day"], activity: ["work"] } },
+    { id: "day_leisure", situation: { time: ["day"], activity: ["leisure"] } },
+    { id: "night_work", situation: { time: ["night"], activity: ["work"] } },
+    { id: "night_leisure", situation: { time: ["night"], activity: ["leisure"] } },
   ],
 }

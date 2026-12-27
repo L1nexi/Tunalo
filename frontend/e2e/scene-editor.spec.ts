@@ -98,7 +98,7 @@ test("未编辑或还原场景修改后关闭不要求确认", async ({ page }) 
   await mockPywebview(page, async () => "auto", async () => {}, () => { closed = true })
   await mockSetupApi(page, true, {
     ...profile,
-    scenes: { day_work: { ...profile.scenes.day_work!, associations: { time: ["day", "night"], activity: ["work"] } } },
+    scenes: { day_work: { ...profile.scenes.day_work!, situation: { time: ["day", "night"], activity: ["work"] } } },
   })
   await page.goto("/?locale=zh")
   await page.getByRole("navigation").getByRole("button", { name: "场景绑定", exact: true }).click()
@@ -200,8 +200,8 @@ test("自定义场景保存同组多选，重开后名称、播单与关联一�
   const saved = await saveSettings(page)
   const [id, scene] = Object.entries(saved.scenes).find(([, scene]) => scene.name === "我的冬日雨雪")!
   expect(scene.playlist).toBe("CASUAL_ANIME")
-  expect(new Set(scene.associations.weather)).toEqual(new Set(["rain", "snow"]))
-  expect(scene.associations.season).toEqual(["winter"])
+  expect(new Set(scene.situation.weather)).toEqual(new Set(["rain", "snow"]))
+  expect(scene.situation.season).toEqual(["winter"])
   expect(saved.scenes.day_work).toEqual(profile.scenes.day_work)
   await page.reload()
   await page.getByRole("navigation").getByRole("button", { name: "场景绑定", exact: true }).click()
@@ -214,14 +214,14 @@ test("自定义场景保存同组多选，重开后名称、播单与关联一�
   expect(changed.scenes[id]).toEqual({
     name: "我的冬日雨雪",
     playlist: "CASUAL_ANIME",
-    associations: {
+    situation: {
       season: ["winter"],
       weather: expect.arrayContaining(["rain", "snow"]),
       activity: expect.arrayContaining(["work", "leisure"]),
     },
   })
-  expect(changed.scenes[id]!.associations.weather).toHaveLength(2)
-  expect(changed.scenes[id]!.associations.activity).toHaveLength(2)
+  expect(changed.scenes[id]!.situation.weather).toHaveLength(2)
+  expect(changed.scenes[id]!.situation.activity).toHaveLength(2)
 })
 
 test("编辑取消不改变草稿，空关联给出就近校验", async ({ page }) => {
@@ -243,7 +243,7 @@ test("编辑取消不改变草稿，空关联给出就近校验", async ({ page 
   await dialog.getByRole("button", { name: "日间", exact: true }).click()
   await dialog.getByRole("button", { name: "完成编辑", exact: true }).click()
   const saved = await saveSettings(page)
-  expect(saved.scenes.day_work!.associations).toEqual({ time: ["day"] })
+  expect(saved.scenes.day_work!.situation).toEqual({ time: ["day"] })
 })
 
 test("窄窗口可搜索长播单，重新打开选择器后恢复完整选项", async ({ page }) => {

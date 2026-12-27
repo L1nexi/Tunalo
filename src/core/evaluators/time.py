@@ -7,7 +7,7 @@ from configurations.runtime_models import TimeEvaluatorConfig
 from core.evaluators.base import Evaluator
 from core.math_utils import mirrored_phase, periodic_salience
 from core.models.context import Context
-from core.models.selection import Dimension, DimensionEvaluation, SemanticItem, Signal, TimeDetails
+from core.models.selection import Dimension, DimensionEvaluation, Signal, TimeDetails, TimeOfDay
 
 logger = logging.getLogger("Tunalo.Evaluator")
 
@@ -30,20 +30,20 @@ class TimeEvaluator(Evaluator):
             "night": (ns + night_span / 2) % 24,
         }
 
-    _TAG_ORDER = (SemanticItem.DAWN, SemanticItem.DAY, SemanticItem.SUNSET, SemanticItem.NIGHT)
+    _PHASE_ORDER = tuple(TimeOfDay)
     _VIRTUAL_PEAKS = [0.0, 6.0, 12.0, 18.0]
     _PHASE_GAMMA = 3.0
     _NEGATIVE_FULL_EXCLUSION = 0.5
-    _CLAIM_CAPS: dict[SemanticItem, float] = {
-        SemanticItem.DAWN: 0.85,
-        SemanticItem.DAY: 0.75,
-        SemanticItem.SUNSET: 0.85,
-        SemanticItem.NIGHT: 0.75,
+    _CLAIM_CAPS: dict[TimeOfDay, float] = {
+        TimeOfDay.DAWN: 0.85,
+        TimeOfDay.DAY: 0.75,
+        TimeOfDay.SUNSET: 0.85,
+        TimeOfDay.NIGHT: 0.75,
     }
 
     @staticmethod
     def _warp_time(hour: float, peaks: dict[str, float]) -> float:
-        real = [peaks[tag] for tag in TimeEvaluator._TAG_ORDER]
+        real = [peaks[phase.value] for phase in TimeEvaluator._PHASE_ORDER]
         n = len(real)
         for i in range(n):
             r_a = real[i]
@@ -53,7 +53,6 @@ class TimeEvaluator(Evaluator):
             if pos < seg:
                 v_a = TimeEvaluator._VIRTUAL_PEAKS[i]
                 progress = pos / seg
-                # 进入白天、夜晚时使用镜像幂映射，离开时使用正向幂映射。
                 phase = mirrored_phase(progress, phase_gamma=TimeEvaluator._PHASE_GAMMA, reverse=i % 2 == 0)
                 return (v_a + phase * 6.0) % 24
         return 0.0
@@ -94,11 +93,11 @@ class TimeEvaluator(Evaluator):
             peaks=self._peaks.copy(),
         )
 
-        signals: dict[SemanticItem, Signal] = {}
-        for item, peak in zip(self._TAG_ORDER, self._VIRTUAL_PEAKS):
+        signals: dict[TimeOfDay, Signal] = {}
+        for phase_cue, peak in zip(self._PHASE_ORDER, self._VIRTUAL_PEAKS):
             phase = periodic_salience(t_virtual, peak, 24, alpha=self._activation_alpha)
             if phase > 0.0:
-                signals[item] = Signal(fit=phase, claim=self._CLAIM_CAPS[item] * phase)
+                signals[phase_cue] = Signal(fit=phase, claim=self._CLAIM_CAPS[phase_cue] * phase)
             elif phase < 0.0:
-                signals[item] = Signal(fit=-min(1.0, -phase / self._NEGATIVE_FULL_EXCLUSION), claim=0.0)
+                signals[phase_cue] = Signal(fit=-min(1.0, -phase / self._NEGATIVE_FULL_EXCLUSION), claim=0.0)
         return DimensionEvaluation(dimension=self.dimension, signals=signals, details=details)

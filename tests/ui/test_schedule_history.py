@@ -28,13 +28,14 @@ from core.models.scheduling import (
     TimingEvaluation,
 )
 from core.models.selection import (
+    Activity,
     ActivityDetails,
     Dimension,
     DimensionEvaluation,
     Selection,
-    SemanticItem,
     Signal,
     TimeDetails,
+    TimeOfDay,
 )
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
@@ -53,8 +54,8 @@ def _profile_with_executable(executable: Path) -> Profile:
             "wallpaper_engine_path": str(executable),
             "weather": {"location": {"latitude": 31.23, "longitude": 121.47}},
             "scenes": {
-                "day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
-                "rain": {"name": "雨天", "associations": {"weather": ["snow", "rain"]}, "playlist": "RAIN"},
+                "day_work": {"name": "日间工作", "situation": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
+                "rain": {"name": "雨天", "situation": {"weather": ["snow", "rain"]}, "playlist": "RAIN"},
             },
             "activity": {"work_processes": ["SecretProject"], "leisure_title_keywords": ["YouTube"]},
         }
@@ -91,7 +92,7 @@ def _rejected_manual_apply() -> TickTrace:
                 evaluations={
                     Dimension.ACTIVITY: DimensionEvaluation(
                         dimension=Dimension.ACTIVITY,
-                        signals={SemanticItem.WORK: Signal(fit=0.9, claim=0.9)},
+                        signals={Activity.WORK: Signal(fit=0.9, claim=0.9)},
                         details=ActivityDetails(
                             match_source="process",
                             matched_rule="code",
@@ -104,7 +105,7 @@ def _rejected_manual_apply() -> TickTrace:
                     ),
                     Dimension.TIME: DimensionEvaluation(
                         dimension=Dimension.TIME,
-                        signals={SemanticItem.DAY: Signal(fit=0.8, claim=0.8)},
+                        signals={TimeOfDay.DAY: Signal(fit=0.8, claim=0.8)},
                         details=TimeDetails(hour=12.5, virtual_hour=6.5, day_start_hour=6.0, night_start_hour=18.0, peaks={"day": 12.0}),
                     ),
                     Dimension.WEATHER: WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
@@ -283,8 +284,8 @@ def test_export_carries_session_metadata_and_runtime_config_summary(exported: tu
     assert payload["exported_at"] == "2026-09-05T01:02:03+00:00"
     assert "scenes" not in payload
     assert payload["config"]["scenes"] == {
-        "day_work": {"name": "日间工作", "playlist": "WORK", "associations": {"time": ["day"], "activity": ["work"]}},
-        "rain": {"name": "雨天", "playlist": "RAIN", "associations": {"weather": ["rain", "snow"]}},
+        "day_work": {"name": "日间工作", "playlist": "WORK", "situation": {"time": ["day"], "activity": ["work"]}},
+        "rain": {"name": "雨天", "playlist": "RAIN", "situation": {"weather": ["rain", "snow"]}},
     }
     assert payload["config"]["season"] == {"peaks": {"spring": 80, "summer": 172, "autumn": 265, "winter": 355}}
     assert payload["config"]["activity"]["work_matcher_count"] == 1

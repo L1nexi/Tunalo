@@ -28,7 +28,7 @@
 
 ```
 Sense:    ContextManager.sense()       # 获取原始上下文信息，并写入统一 Context 对象
-Select:   Selector.select()            # 各 Policy 根据 Context 计算显著度，Selector 基于显著度、场景关联、匹配配置给出概率分布
+Select:   Selector.select()            # 各 Evaluator 根据 Context 产出各维度 Cue 的 Signal，Selector 基于信号、情境（Situation）、匹配配置给出概率分布
 Decide:   Controller.decide_action()   # 根据执行模式、场景概率、防打扰条件决定该 tick 行动
 Execute:  Actuator.act()               # 根据 Decision 执行 Controller 决策，从场景概率得到目标 Playlist，并调用 WE CLI 进行实际切换
 Commit:   SchedulerState.commit()      # 提交当前 tick。
@@ -56,21 +56,22 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 定义运行时数据模型及契约。
 
 - `scene.py`：定义场景集合 Scenes 和播单绑定 SceneBinding。
+- `situation.py`：定义按维度分组的不可变情境 `Situation`。
 - `context.py`：定义调度器采集的上下文 Context 和对应的 ContextManager。
-- `selection.py`：定义选择模型，即 Policy 和 Select 阶段的数据模型，定义上下文变量、语义项和显著度。
+- `selection.py`：定义选择模型，即 Evaluator 和 Select 阶段的数据模型，定义维度（`Dimension`）、四类线索（`Cue`）、信号（`Signal`）和维度评估（`DimensionEvaluation`）。
 - `scheduling.py`：定义 Controller 和 Actuator 的数据模型，包括调度器动作、执行模式、时序状态和完整的 `ScheduleResult`。
 - `trace.py`：定义 TickTrace，为 ScheduleResult 扩展时间、编号和暂停信息。
 
-2. `policies/` 以及 `sensors`
+2. `evaluators/` 以及 `sensors/`
 
-各自定义 Policy 和 Sensor 的基类及具体实现。
+各自定义 Evaluator 和 Sensor 的协议／基类及具体实现。
 
 3. `runtime/`
 
 最核心的运行时模块，绝大部分业务逻辑都在这里实现。任何对于调度器业务逻辑的讨论、设计、开发和测试都必须在理解 `runtime/` 的基础上进行。具体而言，必须先阅读任务涉及的真实调用链、数据契约和数据流向。
 
 - `config_store.py`：提供 `ConfigStore`、`ConfigSnapshot` 与只读协议 `ConfigReader`，统一管理 Profile 校验、编译、持久化与版本化快照发布。
-- `selector.py`：提供 `Selector`，负责推动 Policy 计算显著度并计算场景概率分布。
+- `selector.py`：提供 `Selector`，负责推动 Evaluator 计算各维度信号并计算场景概率分布。
 - `controller.py`：提供 `Controller`，根据执行模式、场景概率、防打扰约束确定本 tick 的 Decision。
 - `timing.py`：由 Controller 持有，根据前后两次场景分布的差异度、轮换冷却间隔进行择时评估。
 - `disturbance.py`：由 Controller 持有，根据空闲、CPU 和全屏状态评估防打扰条件。

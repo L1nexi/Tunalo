@@ -116,7 +116,7 @@ def wsgi_put(app, path, data=None):
 
 def _profile_payload(wallpaper_engine_path: str, *, playlist: str = "WORK") -> dict:
     return {
-        "version": 4,
+        "version": 5,
         "setup_complete": True,
         "language": None,
         "wallpaper_engine_path": wallpaper_engine_path,
@@ -127,7 +127,7 @@ def _profile_payload(wallpaper_engine_path: str, *, playlist: str = "WORK") -> d
                 "longitude": 121.4737,
             },
         },
-        "scenes": {"day_work": {"name": "日间工作", "associations": {"time": ["day"], "activity": ["work"]}, "playlist": playlist}},
+        "scenes": {"day_work": {"name": "日间工作", "situation": {"time": ["day"], "activity": ["work"]}, "playlist": playlist}},
         "matching": {"preference_tiers": []},
         "disturbance": {"startup_grace_seconds": 15, "idle_before_switch_seconds": 20, "cycle_interval_minutes": 15},
         "activity": None,
@@ -152,7 +152,7 @@ def test_api_profile_returns_current_committed_profile(config_store):
     status, body = wsgi_get(app, "/api/profile")
 
     assert "200" in status
-    assert body["profile"]["scenes"]["day_work"] == {"name": "日间工作", "playlist": "WORK", "associations": {"time": ["day"], "activity": ["work"]}}
+    assert body["profile"]["scenes"]["day_work"] == {"name": "日间工作", "playlist": "WORK", "situation": {"time": ["day"], "activity": ["work"]}}
 
 
 @pytest.mark.parametrize(
@@ -183,7 +183,7 @@ def test_profile_api_preserves_preferences_and_activity_after_save_and_reload(
     reloaded.load_initial_profile()
     read_status, body = wsgi_get(build_api_app(reloaded), "/api/profile")
     assert read_status.startswith("200")
-    assert body["profile"]["version"] == 4
+    assert body["profile"]["version"] == 5
     assert body["profile"]["matching"] == {"preference_tiers": [["weather"], ["activity", "time"]]}
     assert body["profile"]["activity"] == expected
     assert body["profile"]["disturbance"]["startup_grace_seconds"] == 30

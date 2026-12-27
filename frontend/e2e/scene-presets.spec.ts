@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test"
-import type { SceneAssociations } from "../src/api/profile"
+import type { SceneSituation } from "../src/api/profile"
 import { mockSetupApi, profile, saveSettings } from "./support/profileApi"
 
 test("单变量和双变量预设按组添加，保存完整的名称与语义关联", async ({ page }) => {
-  const groups: Array<{ name: string; scenes: Record<string, SceneAssociations> }> = [
+  const groups: Array<{ name: string; scenes: Record<string, SceneSituation> }> = [
     { name: "季节", scenes: {
       春季: { season: ["spring"] }, 夏季: { season: ["summer"] },
       秋季: { season: ["autumn"] }, 冬季: { season: ["winter"] },
@@ -42,7 +42,7 @@ test("单变量和双变量预设按组添加，保存完整的名称与语义�
   await dialog.getByRole("button", { name: "添加 18 个场景", exact: true }).click()
   const saved = await saveSettings(page)
   expect(Object.values(saved.scenes)).toHaveLength(18)
-  expect(Object.fromEntries(Object.values(saved.scenes).map((scene) => [scene.name, scene.associations])))
+  expect(Object.fromEntries(Object.values(saved.scenes).map((scene) => [scene.name, scene.situation])))
     .toEqual(Object.assign({}, ...groups.map((group) => group.scenes)))
   expect(Object.values(saved.scenes).every((scene) => scene.playlist === "CASUAL_ANIME")).toBe(true)
 })

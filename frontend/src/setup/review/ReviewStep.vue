@@ -6,7 +6,7 @@ import type { Locale, PlaylistScanResult } from "@/api/profile"
 import ReviewWeatherStatus from "./ReviewWeatherStatus.vue"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { COPY, associationSummary } from "@/setup/copy"
+import { COPY, situationSummary } from "@/setup/copy"
 import type { StepId } from "@/setup/workflow/steps"
 import type { ProfileDraft } from "@/setup/profile/model"
 import { hasValidLocation, playlistBindingStatus } from "@/setup/profile/model"
@@ -128,7 +128,7 @@ const sceneStatuses = computed(() => {
                   <ul v-if="row.id === 'scenes'" class="mt-1 flex flex-col gap-1 text-sm font-normal text-muted-foreground">
                     <li v-for="id in sceneIds" :key="id" class="flex flex-wrap items-baseline gap-x-2">
                       <span>{{ draft.scenes[id]!.name }}（{{
-                        associationSummary(draft.scenes[id]!.associations, locale)
+                        situationSummary(draft.scenes[id]!.situation, locale)
                       }}）：{{ draft.scenes[id]!.playlist || copy.common.notSet }}</span>
                       <Button
                         v-if="sceneStatuses[id] !== 'bound'"

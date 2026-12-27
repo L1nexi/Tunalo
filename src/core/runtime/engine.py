@@ -138,9 +138,9 @@ class Engine:
             WeatherEvaluator(config.evaluators.weather),
         ]
 
-        scene_associations = {scene_id: scene.associations for scene_id, scene in config.scenes.items()}
-        selector = Selector(scene_associations, evaluators, config.matching)
-        controller = Controller(config.timing, config.disturbance, scene_associations)
+        scene_situations = {scene_id: scene.situation for scene_id, scene in config.scenes.items()}
+        selector = Selector(scene_situations, evaluators, config.matching)
+        controller = Controller(config.timing, config.disturbance, scene_situations)
         scene_bindings = {scene_id: SceneBinding(playlist=scene.playlist) for scene_id, scene in config.scenes.items()}
         actuator = Actuator(executor, scene_bindings)
 

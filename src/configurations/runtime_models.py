@@ -6,7 +6,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
-from core.models.association import Association
+from configurations.situation_field import SituationField
 from core.models.selection import Dimension
 
 
@@ -14,7 +14,7 @@ class SceneConfig(BaseModel):
     name: str = Field(min_length=1)
     model_config = ConfigDict(extra="forbid")
     playlist: str = Field(min_length=1)
-    associations: Association
+    situation: SituationField
     item_count: int = 0
 
 
@@ -114,7 +114,7 @@ class SchedulerConfig(BaseModel):
     def diagnostic_summary(self) -> dict[str, object]:
         return {
             "scenes": {
-                scene_id: {"name": scene.name, "playlist": scene.playlist, "associations": scene.associations.plain_groups()}
+                scene_id: {"name": scene.name, "playlist": scene.playlist, "situation": scene.situation.to_dict()}
                 for scene_id, scene in self.scenes.items()
             },
             "matching": self.matching.model_dump(mode="json"),

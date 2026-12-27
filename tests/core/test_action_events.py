@@ -23,7 +23,7 @@ from core.models.scheduling import (
     ScheduleResult,
     TimingEvaluation,
 )
-from core.models.selection import Dimension, DimensionEvaluation, Selection, SemanticItem, Signal
+from core.models.selection import Activity, Dimension, DimensionEvaluation, Selection, Signal, Weather
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.state.action_events import ActionEventWriter
@@ -82,18 +82,18 @@ def manual_apply(tick_id: int, *, executed: bool, error: str | None = None) -> T
                     Dimension.WEATHER: DimensionEvaluation(
                         dimension=Dimension.WEATHER,
                         signals={
-                            SemanticItem.RAIN: Signal(fit=1.0, claim=1.0),
-                            SemanticItem.CLEAR: Signal(fit=-1.0, claim=0.0),
+                            Weather.RAIN: Signal(fit=1.0, claim=1.0),
+                            Weather.CLEAR: Signal(fit=-1.0, claim=0.0),
                         },
                     ),
                     Dimension.ACTIVITY: DimensionEvaluation(
                         dimension=Dimension.ACTIVITY,
-                        signals={SemanticItem.WORK: Signal(fit=0.9, claim=0.9)},
+                        signals={Activity.WORK: Signal(fit=0.9, claim=0.9)},
                     ),
                 },
                 reason="cascade",
                 dimension_budgets={Dimension.WEATHER: 0.75, Dimension.ACTIVITY: 0.25},
-                excluded_scenes={"sunny": frozenset({SemanticItem.CLEAR})},
+                excluded_scenes={"sunny": frozenset({Weather.CLEAR})},
                 scene_compat={"rain": 1.0, "sunny": 0.0, "day_work": 0.75},
             ),
             mode_evaluation=ModeEvaluation(

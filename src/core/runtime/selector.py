@@ -6,44 +6,44 @@ from typing import Any
 
 from configurations.runtime_models import MatchingConfig
 from core.evaluators.base import Evaluator
-from core.models.association import Association
 from core.models.context import Context
-from core.models.selection import Dimension, DimensionEvaluation, Selection, SemanticItem
+from core.models.selection import Cue, Dimension, DimensionEvaluation, Selection
+from core.models.situation import Situation
 
 
 def calculate_distribution[SceneKey: str](
     evaluations: Sequence[DimensionEvaluation],
-    associations: Mapping[SceneKey, Association],
+    situations: Mapping[SceneKey, Situation],
     preference_tiers: Sequence[Sequence[Dimension]] = (),
 ) -> Selection[SceneKey]:
     evals_by_dim = {evaluation.dimension: evaluation for evaluation in evaluations}
 
-    def item_fit(dim: Dimension, item: SemanticItem) -> float:
+    def cue_fit(dim: Dimension, cue: Cue) -> float:
         evaluation = evals_by_dim.get(dim)
-        return evaluation.signal_for(item).fit if evaluation is not None else 0.0
+        return evaluation.signal_for(cue).fit if evaluation is not None else 0.0
 
-    def item_allow(dim: Dimension, item: SemanticItem) -> float:
-        return 1.0 + min(0.0, item_fit(dim, item))
+    def cue_allow(dim: Dimension, cue: Cue) -> float:
+        return 1.0 + min(0.0, cue_fit(dim, cue))
 
-    def scene_dim_fit(assoc: Association, dim: Dimension) -> float:
-        return max((max(0.0, item_fit(dim, item)) for item in assoc[dim]), default=0.0)
+    def scene_dim_fit(situation: Situation, dim: Dimension) -> float:
+        return max((max(0.0, cue_fit(dim, cue)) for cue in situation.cues_for(dim)), default=0.0)
 
-    def scene_dim_claim(assoc: Association, dim: Dimension) -> float:
+    def scene_dim_claim(situation: Situation, dim: Dimension) -> float:
         evaluation = evals_by_dim.get(dim)
         if evaluation is None:
             return 0.0
-        return max((evaluation.signal_for(item).claim for item in assoc[dim]), default=0.0)
+        return max((evaluation.signal_for(cue).claim for cue in situation.cues_for(dim)), default=0.0)
 
     scene_compat: dict[SceneKey, float] = {}
-    excluded_scenes: dict[SceneKey, frozenset[SemanticItem]] = {}
-    for scene_id, assoc in associations.items():
-        group_allows = {dim: max(item_allow(dim, item) for item in alts) for dim, alts in assoc.items()}
+    excluded_scenes: dict[SceneKey, frozenset[Cue]] = {}
+    for scene_id, situation in situations.items():
+        group_allows = {dim: max(cue_allow(dim, cue) for cue in cues) for dim, cues in situation.by_dimension().items()}
         compat = math.prod(group_allows.values())
         scene_compat[scene_id] = compat
         if compat == 0.0:
-            excluded_scenes[scene_id] = frozenset(item for dim, alts in assoc.items() if group_allows[dim] == 0.0 for item in alts)
+            excluded_scenes[scene_id] = frozenset(cue for dim, cues in situation.by_dimension().items() if group_allows[dim] == 0.0 for cue in cues)
 
-    safe = {scene_id: assoc for scene_id, assoc in associations.items() if scene_compat[scene_id] > 0.0}
+    safe = {scene_id: situation for scene_id, situation in situations.items() if scene_compat[scene_id] > 0.0}
     if not safe:
         return Selection(
             probabilities={},
@@ -53,12 +53,14 @@ def calculate_distribution[SceneKey: str](
             scene_compat=scene_compat,
         )
 
-    active_candidates: dict[Dimension, dict[SceneKey, Association]] = {}
+    active_candidates: dict[Dimension, dict[SceneKey, Situation]] = {}
     effective_claim: dict[Dimension, float] = {}
     for dim in Dimension:
-        candidates = {scene_id: assoc for scene_id, assoc in safe.items() if dim in assoc and scene_dim_fit(assoc, dim) > 0.0}
+        candidates = {scene_id: situation for scene_id, situation in safe.items() if situation.cues_for(dim) and scene_dim_fit(situation, dim) > 0.0}
         active_candidates[dim] = candidates
-        effective_claim[dim] = max((scene_dim_claim(assoc, dim) * scene_compat[scene_id] for scene_id, assoc in candidates.items()), default=0.0)
+        effective_claim[dim] = max(
+            (scene_dim_claim(situation, dim) * scene_compat[scene_id] for scene_id, situation in candidates.items()), default=0.0
+        )
 
     tiers: list[list[Dimension]] = [list(tier) for tier in preference_tiers]
     listed = {dim for tier in tiers for dim in tier}
@@ -80,25 +82,26 @@ def calculate_distribution[SceneKey: str](
             raw_budgets[dim] = take * (effective_claim[dim] / claim_sum)
 
     total_raw = math.fsum(raw_budgets.values())
-    probabilities = {scene_id: 0.0 for scene_id in associations}
+    probabilities = {scene_id: 0.0 for scene_id in situations}
     if total_raw > 0.0:
         reason = "cascade"
         budgets = {dim: share / total_raw for dim, share in raw_budgets.items()}
         for dim, budget in budgets.items():
             weights: dict[SceneKey, float] = {}
-            for scene_id, assoc in active_candidates[dim].items():
-                fv = scene_dim_fit(assoc, dim)
-                f_sum = math.fsum(scene_dim_fit(assoc, other) for other in assoc)
-                weights[scene_id] = scene_compat[scene_id] * fv * (f_sum * f_sum) / len(assoc)
+            for scene_id, situation in active_candidates[dim].items():
+                dims = situation.dimensions
+                fv = scene_dim_fit(situation, dim)
+                f_sum = math.fsum(scene_dim_fit(situation, other) for other in dims)
+                weights[scene_id] = scene_compat[scene_id] * fv * (f_sum * f_sum) / len(dims)
             w_total = math.fsum(weights.values())
             for scene_id, weight in weights.items():
                 probabilities[scene_id] += budget * (weight / w_total)
     else:
         reason = "fallback"
-        safe_dims = [dim for dim in Dimension if any(dim in assoc for assoc in safe.values())]
+        safe_dims = [dim for dim in Dimension if any(situation.cues_for(dim) for situation in safe.values())]
         budgets = {dim: 1.0 / len(safe_dims) for dim in safe_dims}
         for dim, budget in budgets.items():
-            candidates = [scene_id for scene_id, assoc in safe.items() if dim in assoc]
+            candidates = [scene_id for scene_id, situation in safe.items() if situation.cues_for(dim)]
             compat_total = math.fsum(scene_compat[scene_id] for scene_id in candidates)
             for scene_id in candidates:
                 probabilities[scene_id] += budget * (scene_compat[scene_id] / compat_total)
@@ -114,14 +117,14 @@ def calculate_distribution[SceneKey: str](
 
 
 class Selector:
-    def __init__(self, associations: Mapping[str, Association], evaluators: list[Evaluator], config: MatchingConfig) -> None:
-        self.associations = dict(associations)
+    def __init__(self, situations: Mapping[str, Situation], evaluators: list[Evaluator], config: MatchingConfig) -> None:
+        self.situations = dict(situations)
         self.evaluators = evaluators
         self.config = config
 
     def select(self, context: Context) -> Selection:
         evaluations = [evaluator.evaluate(context) for evaluator in self.evaluators]
-        return calculate_distribution(evaluations, self.associations, self.config.preference_tiers)
+        return calculate_distribution(evaluations, self.situations, self.config.preference_tiers)
 
     def export_state(self) -> dict[str, dict[str, Any]]:
         return {evaluator.dimension.value: evaluator.export_state() for evaluator in self.evaluators}

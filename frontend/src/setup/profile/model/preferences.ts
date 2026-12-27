@@ -13,11 +13,11 @@ export function normalizePreferenceTiers(tiers: Dimension[][]): Dimension[][] {
 }
 
 export function hasValidPreferences(matching: ProfileDraft["matching"]): boolean {
-  const variables = matching.preference_tiers.flat()
+  const dimensions = matching.preference_tiers.flat()
   return (
     matching.preference_tiers.every((tier) => tier.length > 0) &&
-    variables.every((variable) => DIMENSIONS.includes(variable)) &&
-    new Set(variables).size === variables.length
+    dimensions.every((dimension) => DIMENSIONS.includes(dimension)) &&
+    new Set(dimensions).size === dimensions.length
   )
 }
 
