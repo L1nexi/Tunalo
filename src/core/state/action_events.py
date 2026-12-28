@@ -97,6 +97,7 @@ class ActionEventWriter:
             "selection": {
                 "reason": selection.reason,
                 "dimension_budgets": {dimension.value: _rounded(budget) for dimension, budget in selection.dimension_budgets.items()},
+                "evergreen_budget": _rounded(selection.evergreen_budget),
                 "excluded_scenes": {scene_id: sorted(cue.value for cue in cues) for scene_id, cues in selection.excluded_scenes.items()},
                 "suppressed_scenes": {scene_id: _rounded(compat) for scene_id, compat in selection.scene_compat.items() if 0.0 < compat < 1.0},
             },

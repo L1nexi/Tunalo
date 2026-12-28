@@ -32,10 +32,12 @@ const {
   submissionError,
   issuesByStep,
   timingOpen,
+  scenesTab,
   isStepValid,
   navigateToStep,
   updatePath,
   updateScenes,
+  updateEvergreen,
   removeScene,
   updatePreferenceLayers,
   addPreferenceLayer,
@@ -51,9 +53,19 @@ const copy = computed(() => COPY[locale.value])
 
 async function openScene(id: string): Promise<void> {
   navigateToStep("scenes")
+  scenesTab.value = "scenes"
   await nextTick()
   const targetId = scan.usablePlaylists.value.length ? `scene-playlist-${id}` : `edit-scene-${id}`
   document.getElementById(targetId)?.focus()
+}
+
+async function openEvergreen(id: string): Promise<void> {
+  navigateToStep("scenes")
+  scenesTab.value = "evergreen"
+  await nextTick()
+  const picker = document.getElementById(`evergreen-playlist-${id}`) as HTMLButtonElement | null
+  const target = picker && !picker.disabled ? picker : document.getElementById(`evergreen-share-${id}`)
+  target?.focus()
 }
 </script>
 
@@ -92,11 +104,16 @@ async function openScene(id: string): Promise<void> {
       v-else-if="activePage === 'scenes'"
       :locale="locale"
       :scenes="draft.scenes"
+      :evergreen="draft.evergreen"
+      :active-tab="scenesTab"
       :playlists="scan.usablePlaylists.value"
       :valid="isStepValid('scenes')"
       :attempted="Boolean(stepError)"
       :errors="issuesByStep.scenes.scenes ?? []"
+      :evergreen-errors="issuesByStep.scenes.evergreen ?? []"
       @update:scenes="updateScenes"
+      @update:evergreen="updateEvergreen"
+      @update:active-tab="scenesTab = $event"
       @remove-scene="removeScene"
       @open-wallpaper="navigateToStep('wallpaper')"
     />
@@ -141,6 +158,7 @@ async function openScene(id: string): Promise<void> {
       @validate-weather="testWeatherConnection"
       @open-step="navigateToStep"
       @open-scene="openScene"
+      @open-evergreen="openEvergreen"
     />
   </div>
 </template>

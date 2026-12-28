@@ -18,8 +18,10 @@ class TimingControl:
     ) -> None:
         self._clock = clock
         self._cycle_interval = config.cycle_interval
-        self._reference_distance = sum(len(situation.dimensions) for situation in scene_situations.values()) / (
-            len(Dimension) * len(scene_situations)
+        self._reference_distance = (
+            sum(len(situation.dimensions) for situation in scene_situations.values()) / (len(Dimension) * len(scene_situations))
+            if scene_situations
+            else 1.0
         )
         now = clock()
         self._startup_end = now + config.startup_delay

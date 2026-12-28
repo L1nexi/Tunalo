@@ -1,6 +1,6 @@
 import type { Locale, PlaylistScanResult } from "@/api/profile"
 import { COPY, DISTURBANCE_LABELS, preferenceSummary } from "../copy"
-import { detectDisturbancePreset, playlistBindingStatus } from "@/setup/profile/model"
+import { detectDisturbancePreset, evergreenTotalPercent, playlistBindingStatus } from "@/setup/profile/model"
 import type { ProfileDraft } from "@/setup/profile/model"
 
 export type ReviewWeatherState = "untested" | "valid" | "invalid" | "quota"
@@ -37,8 +37,10 @@ export function reviewGroups(
   const copy = COPY[locale]
   const preset = detectDisturbancePreset(draft)
   const scenes = Object.values(draft.scenes)
+  const evergreen = Object.values(draft.evergreen)
   const available = new Set(playlists.map((playlist) => playlist.name))
   const bindings = scenes.map((scene) => playlistBindingStatus(scene.playlist, available))
+  const evergreenBindings = evergreen.map((entry) => playlistBindingStatus(entry.playlist, available))
   return [
     {
       id: "wallpaper" as const,
@@ -68,6 +70,16 @@ export function reviewGroups(
             bindings.filter((status) => status === "bound").length,
             bindings.filter((status) => status === "unbound").length,
             bindings.filter((status) => status === "unavailable").length,
+          ),
+        },
+        {
+          id: "evergreen",
+          label: copy.review.evergreen,
+          value: copy.review.evergreenCount(
+            evergreen.length,
+            evergreenTotalPercent(draft.evergreen),
+            evergreenBindings.filter((status) => status === "unbound").length,
+            evergreenBindings.filter((status) => status === "unavailable").length,
           ),
         },
       ],

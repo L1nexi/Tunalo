@@ -21,7 +21,7 @@ import {
 
 const { locale, mode } = useSetupEditor()
 const { closeDialogOpen, closeWindow } = useSetupNativeWindow()
-const { submitting, submitProfile } = useSetupSubmission()
+const { submitting, evergreenFullDialogOpen, submitProfile } = useSetupSubmission()
 const { weatherSaveDialogOpen, weatherSaveFailure } = useSetupWeather()
 const copy = computed(() => COPY[locale.value])
 let closeReturnFocus: HTMLElement | null = null
@@ -55,6 +55,21 @@ function restoreCloseFocus(event: Event): void {
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
+  <AlertDialog v-model:open="evergreenFullDialogOpen">
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{{ copy.review.evergreenFullTitle }}</AlertDialogTitle>
+        <AlertDialogDescription>{{ copy.review.evergreenFullDescription }}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>{{ copy.common.cancel }}</AlertDialogCancel>
+        <AlertDialogAction
+          :disabled="submitting"
+          @click="submitProfile({ allowFullEvergreen: true })"
+        >{{ copy.review.continueSave }}</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
   <AlertDialog v-model:open="weatherSaveDialogOpen">
     <AlertDialogContent>
       <AlertDialogHeader>
@@ -68,7 +83,10 @@ function restoreCloseFocus(event: Event): void {
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>{{ copy.common.back }}</AlertDialogCancel>
-        <AlertDialogAction :disabled="submitting" @click="submitProfile(true)">{{
+        <AlertDialogAction
+          :disabled="submitting"
+          @click="submitProfile({ allowUnverifiedWeather: true, allowFullEvergreen: true })"
+        >{{
           mode === "setup" ? copy.review.create : copy.review.save
         }}</AlertDialogAction>
       </AlertDialogFooter>

@@ -7,6 +7,7 @@ const zh = {
   weather: "本次草稿的天气测试",
   location: "经纬度",
   scenes: "场景绑定",
+  evergreen: "常驻播单",
   response: "情境偏好",
   disturbance: "防打扰程度",
   activity: "活动识别规则",
@@ -16,6 +17,14 @@ const zh = {
     bound + pending + unavailable === 0
       ? "尚未添加场景"
       : `已绑定 ${bound} 个，待绑定 ${pending} 个${unavailable ? `，${unavailable} 个绑定失效` : ""}`,
+  evergreenCount: (count: number, totalPercent: number, pending: number, unavailable: number) =>
+    count === 0
+      ? "未添加常驻播单"
+      : `共 ${count} 个，合计 ${totalPercent}%，其余 ${Math.max(0, 100 - totalPercent)}% 归情境调度${pending ? `，${pending} 个待绑定` : ""}${unavailable ? `，${unavailable} 个绑定失效` : ""}`,
+  evergreenChangeLabel: (playlist: string) => `常驻 · ${playlist}`,
+  evergreenFullTitle: "常驻播单共占 100%",
+  evergreenFullDescription: "常驻共占 100%，已配置的情境场景暂不会参与分配，确定要继续吗？",
+  continueSave: "确定继续",
   unavailableBinding: "绑定失效",
   changesTitle: "本次修改",
   noChanges: "所有修改已保存。",
@@ -44,6 +53,7 @@ const en = {
   weather: "Weather test for this draft",
   location: "Location",
   scenes: "Scene assignments",
+  evergreen: "Evergreen playlists",
   response: "Context preferences",
   disturbance: "Interruption level",
   activity: "Activity rules",
@@ -53,6 +63,14 @@ const en = {
     bound + pending + unavailable === 0
       ? "No scenes added"
       : `${bound} assigned, ${pending} awaiting playlists${unavailable ? `, ${unavailable} unavailable ${unavailable === 1 ? "binding" : "bindings"}` : ""}`,
+  evergreenCount: (count: number, totalPercent: number, pending: number, unavailable: number) =>
+    count === 0
+      ? "No evergreen playlists"
+      : `${count} total, ${totalPercent}% fixed share (${Math.max(0, 100 - totalPercent)}% contextual)${pending ? `, ${pending} awaiting playlists` : ""}${unavailable ? `, ${unavailable} unavailable ${unavailable === 1 ? "binding" : "bindings"}` : ""}`,
+  evergreenChangeLabel: (playlist: string) => `Evergreen · ${playlist}`,
+  evergreenFullTitle: "Evergreen playlists use 100%",
+  evergreenFullDescription: "Evergreen playlists use 100%, so your contextual scenes will not be selected right now. Continue anyway?",
+  continueSave: "Continue",
   unavailableBinding: "Unavailable binding",
   changesTitle: "Changes to apply",
   noChanges: "All changes saved.",

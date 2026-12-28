@@ -9,6 +9,7 @@ import {
   normalizePreferenceTiers,
   profileFingerprint,
 } from "./model"
+import type { EvergreenDraft } from "./model"
 import type { ActivityField, PreferenceLayer, ProfileDraft } from "./model"
 
 export type SetupMode = "setup" | "settings"
@@ -46,6 +47,10 @@ export function useProfileDraft(initialProfile: Profile | null, initialLocale: L
 
   function updateScenes(scenes: Record<string, SceneProfile>): void {
     draft.scenes = scenes
+  }
+
+  function updateEvergreen(evergreen: Record<string, EvergreenDraft>): void {
+    draft.evergreen = evergreen
   }
 
   function removeScene(id: string): { name: string; restore: () => void } {
@@ -133,6 +138,7 @@ export function useProfileDraft(initialProfile: Profile | null, initialLocale: L
     setLocale,
     updatePath,
     updateScenes,
+    updateEvergreen,
     removeScene,
     acceptDetectedPath,
     commit,

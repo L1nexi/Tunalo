@@ -29,15 +29,38 @@ const props = defineProps<{
   validatingWeather: boolean
   hasPendingActivity: boolean
 }>()
-const emit = defineEmits<{ validateWeather: []; openStep: [id: StepId]; openScene: [id: string] }>()
+const emit = defineEmits<{
+  validateWeather: []
+  openStep: [id: StepId]
+  openScene: [id: string]
+  openEvergreen: [id: string]
+}>()
 const copy = computed(() => COPY[props.locale])
 const sceneIds = computed(() => Object.keys(props.draft.scenes))
+const evergreenIds = computed(() => Object.keys(props.draft.evergreen))
 const changes = computed(() => describeProfileChanges(props.savedDraft, props.draft, props.locale))
 const groups = computed(() => reviewGroups(props.draft, props.locale, props.weatherConnectionState, props.playlists))
-const sceneStatuses = computed(() => {
-  const available = new Set(props.playlists.map((playlist) => playlist.name))
-  return Object.fromEntries(Object.entries(props.draft.scenes).map(([id, scene]) => [id, playlistBindingStatus(scene.playlist, available)]))
-})
+const availablePlaylists = computed(() => new Set(props.playlists.map((playlist) => playlist.name)))
+const sceneStatuses = computed(() =>
+  Object.fromEntries(
+    Object.entries(props.draft.scenes).map(([id, scene]) => [
+      id,
+      playlistBindingStatus(scene.playlist, availablePlaylists.value),
+    ]),
+  ),
+)
+const evergreenStatuses = computed(() =>
+  Object.fromEntries(
+    Object.entries(props.draft.evergreen).map(([id, entry]) => [
+      id,
+      playlistBindingStatus(entry.playlist, availablePlaylists.value),
+    ]),
+  ),
+)
+
+function bindingIssueLabel(status: "bound" | "unbound" | "unavailable"): string {
+  return status === "unavailable" ? copy.value.review.unavailableBinding : copy.value.review.awaitingPlaylist
+}
 </script>
 
 <template>
@@ -136,9 +159,25 @@ const sceneStatuses = computed(() => {
                         variant="link"
                         size="sm"
                         class="h-auto p-0"
-                        :aria-label="`${draft.scenes[id]!.name}: ${sceneStatuses[id] === 'unavailable' ? copy.review.unavailableBinding : copy.review.awaitingPlaylist}`"
+                        :aria-label="`${draft.scenes[id]!.name}: ${bindingIssueLabel(sceneStatuses[id]!)}`"
                         @click="emit('openScene', id)"
-                      >{{ sceneStatuses[id] === 'unavailable' ? copy.review.unavailableBinding : copy.review.awaitingPlaylist }}</Button>
+                      >{{ bindingIssueLabel(sceneStatuses[id]!) }}</Button>
+                    </li>
+                  </ul>
+                  <ul v-if="row.id === 'evergreen' && evergreenIds.length" class="mt-1 flex flex-col gap-1 text-sm font-normal text-muted-foreground">
+                    <li v-for="id in evergreenIds" :key="id" class="flex flex-wrap items-baseline gap-x-2">
+                      <span>{{ draft.evergreen[id]!.playlist || copy.common.notSet }} · {{
+                        draft.evergreen[id]!.sharePercent === null ? copy.common.notSet : `${draft.evergreen[id]!.sharePercent}%`
+                      }}</span>
+                      <Button
+                        v-if="evergreenStatuses[id] !== 'bound'"
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        class="h-auto p-0"
+                        :aria-label="`${draft.evergreen[id]!.playlist || copy.review.evergreen}: ${bindingIssueLabel(evergreenStatuses[id]!)}`"
+                        @click="emit('openEvergreen', id)"
+                      >{{ bindingIssueLabel(evergreenStatuses[id]!) }}</Button>
                     </li>
                   </ul>
                 </div>

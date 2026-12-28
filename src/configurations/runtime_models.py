@@ -18,6 +18,13 @@ class SceneConfig(BaseModel):
     item_count: int = 0
 
 
+class EvergreenConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    playlist: str = Field(min_length=1)
+    share: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
+    item_count: int = 0
+
+
 class ActivityMatcherConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: Literal["process", "title"]
@@ -106,6 +113,7 @@ class SchedulerConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     wallpaper_engine_path: str = ""
     scenes: dict[str, SceneConfig] = Field(default_factory=dict)
+    evergreen: dict[str, EvergreenConfig] = Field(default_factory=dict)
     matching: MatchingConfig = Field(default_factory=MatchingConfig)
     evaluators: EvaluatorsConfig = Field(default_factory=EvaluatorsConfig)
     timing: TimingConfig = Field(default_factory=TimingConfig)
@@ -117,6 +125,7 @@ class SchedulerConfig(BaseModel):
                 scene_id: {"name": scene.name, "playlist": scene.playlist, "situation": scene.situation.to_dict()}
                 for scene_id, scene in self.scenes.items()
             },
+            "evergreen": {evergreen_id: {"playlist": entry.playlist, "share": entry.share} for evergreen_id, entry in self.evergreen.items()},
             "matching": self.matching.model_dump(mode="json"),
             "timing": self.timing.model_dump(mode="json"),
             "disturbance": self.disturbance.model_dump(mode="json"),

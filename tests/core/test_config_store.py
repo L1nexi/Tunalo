@@ -184,3 +184,21 @@ def test_replace_profile_publishes_new_revision_and_survives_listener_error(tmp_
     assert snapshot.config.scenes["day_work"].item_count == 3
     assert [item.scenes["day_work"].playlist for item in calls] == ["WORK", "NEW"]
     assert any("Profile change listener failed" in record.getMessage() for record in caplog.records)
+
+
+def test_config_store_resolves_evergreen_name_as_playlist(tmp_path: Path) -> None:
+    executable = _wallpaper_engine_path(tmp_path, ("WORK", 7), ("FRIEREN", 4))
+    profile = Profile.model_validate(
+        {
+            "wallpaper_engine_path": executable,
+            "weather": {"location": {"name": "上海", "latitude": 31.2304, "longitude": 121.4737}},
+            "scenes": {"day_work": {"name": "日间工作", "situation": {"time": ["day"]}, "playlist": "WORK"}},
+            "evergreen": {"ev_frieren": {"playlist": "FRIEREN", "share": 0.2}},
+        }
+    )
+    ProfileStore(str(tmp_path)).commit(profile)
+    manager = ConfigStore(str(tmp_path))
+    manager.load_initial_profile()
+
+    assert manager.get_scene_name("day_work") == "日间工作"
+    assert manager.get_scene_name("ev_frieren") == "FRIEREN"

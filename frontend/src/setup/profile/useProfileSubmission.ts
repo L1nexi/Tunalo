@@ -1,12 +1,17 @@
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import { toast } from "vue-sonner"
 
 import { applyProfile, createInitialProfile } from "@/api/profile"
 import { COPY } from "@/setup/copy"
-import { buildProfile } from "./model"
+import { buildProfile, evergreenTotalPercent } from "./model"
 import type { ProfileEditor } from "./useProfileDraft"
 import type { SetupFlow } from "@/setup/workflow/useSetupFlow"
 import type { WeatherServices } from "@/setup/weather/useWeatherServices"
+
+export interface SubmitProfileOptions {
+  allowUnverifiedWeather?: boolean
+  allowFullEvergreen?: boolean
+}
 
 /** 提交成功后才接受服务端返回的基线；只有首次设置在成功后关闭窗口。 */
 export function useProfileSubmission(
@@ -16,10 +21,19 @@ export function useProfileSubmission(
   closeWindow: () => Promise<void>,
 ) {
   const { submitting } = editor
+  const evergreenFullDialogOpen = ref(false)
   const copy = computed(() => COPY[editor.locale.value])
 
-  async function submitProfile(allowUnverifiedWeather = false): Promise<void> {
+  async function submitProfile(options: SubmitProfileOptions = {}): Promise<void> {
+    const { allowUnverifiedWeather = false, allowFullEvergreen = false } = options
     if (submitting.value || weather.locating.value || !flow.prepareSubmission()) return
+    const hasFullEvergreenConflict =
+      Object.keys(editor.draft.scenes).length > 0 && evergreenTotalPercent(editor.draft.evergreen) === 100
+    if (!allowFullEvergreen && hasFullEvergreenConflict) {
+      evergreenFullDialogOpen.value = true
+      return
+    }
+    evergreenFullDialogOpen.value = false
     const hasVerifiedLocation = weather.hasVerifiedLocation.value
     if (!allowUnverifiedWeather && !hasVerifiedLocation && weather.offerUnverifiedSave()) return
 
@@ -48,5 +62,5 @@ export function useProfileSubmission(
     }
   }
 
-  return { submitting, submitProfile }
+  return { submitting, evergreenFullDialogOpen, submitProfile }
 }

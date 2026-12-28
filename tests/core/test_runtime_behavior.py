@@ -112,6 +112,41 @@ def test_controller_rechecks_current_distribution_after_a_blocked_tick() -> None
     assert [blocked.action, recovered.action, ready.action, retry.action] == [Action.NOOP, Action.NOOP, Action.APPLY, Action.APPLY]
 
 
+def test_controller_schedules_evergreen_only_distribution_without_scene_situations() -> None:
+    clock = MutableClock(100.0)
+    controller = Controller(
+        TimingConfig(startup_delay=5, cycle_interval=900),
+        DisturbanceConfig(idle_threshold=0, cpu_threshold=80),
+        {},
+        clock=clock,
+    )
+    initial = Selection(probabilities={"ev_a": 1.0}, reason="evergreen_only", evergreen_budget=1.0)
+
+    clock.now = 130.0
+    before_first = controller.decide_action(DecisionMode.NORMAL, Context(), initial)
+    clock.now = 131.0
+    first_apply = controller.decide_action(DecisionMode.NORMAL, Context(), initial)
+    controller.notify_executed(first_apply)
+
+    clock.now = 1030.0
+    before_cycle = controller.decide_action(DecisionMode.NORMAL, Context(), initial)
+    clock.now = 1031.0
+    at_cycle = controller.decide_action(DecisionMode.NORMAL, Context(), initial)
+
+    shifted = Selection(probabilities={"ev_b": 1.0}, reason="evergreen_only", evergreen_budget=1.0)
+    clock.now = 161.0
+    shifted_before_interval = controller.decide_action(DecisionMode.NORMAL, Context(), shifted)
+    clock.now = 162.0
+    shifted_early = controller.decide_action(DecisionMode.NORMAL, Context(), shifted)
+
+    assert before_first.action == Action.NOOP
+    assert first_apply.action == Action.APPLY
+    assert before_cycle.action == Action.NOOP
+    assert at_cycle.action == Action.APPLY
+    assert shifted_before_interval.action == Action.NOOP
+    assert shifted_early.action == Action.APPLY
+
+
 def test_controller_does_not_treat_a_tiny_new_candidate_as_an_immediate_switch() -> None:
     clock = MutableClock(100.0)
     controller = _controller(clock)

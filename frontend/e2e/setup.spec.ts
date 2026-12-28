@@ -40,7 +40,7 @@ test("首次设置允许自由选择分类，并在检查页指出未完成设�
   await expect(page.getByText("已绑定 0 个，待绑定 1 个")).toBeVisible()
   await expect(page.getByText("配置项缺失")).toBeVisible()
   await page.getByRole("alert").getByRole("button", { name: "场景绑定", exact: true }).click()
-  await expect(page.getByText("至少添加一个场景，并为所有场景选择播放列表。")).toBeVisible()
+  await expect(page.getByText("至少添加一个情境场景或一个常驻播单，并确保所有配置有效。")).toBeVisible()
   await expect(page.getByRole("button", { name: "日间工作: 播放列表" })).toHaveAttribute("aria-invalid", "true")
   await expect(page.getByRole("button", { name: "日间工作: 播放列表" })).toHaveAccessibleDescription("请为此场景选择播放列表。")
   await expect(page.getByRole("button", { name: "日间工作: 播放列表" })).toBeFocused()

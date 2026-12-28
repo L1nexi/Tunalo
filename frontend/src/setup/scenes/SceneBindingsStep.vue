@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, ref } from "vue"
 import { PlusIcon, LayersIcon, SearchIcon, TriangleAlertIcon } from "@lucide/vue"
 import type { Locale, PlaylistScanResult, SceneProfile } from "@/api/profile"
 import type { SceneEditorState } from "./editorState"
+import EvergreenSection from "./EvergreenSection.vue"
 import SceneBatchBinding from "./SceneBatchBinding.vue"
 import SceneBindingRow from "./SceneBindingRow.vue"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FieldError } from "@/components/ui/field"
 import { InputGroup, InputGroupInput, InputGroupAddon } from "@/components/ui/input-group"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Empty,
   EmptyHeader,
@@ -19,19 +21,25 @@ import {
 } from "@/components/ui/empty"
 import { COPY, situationSummary } from "@/setup/copy"
 import { playlistBindingStatus } from "@/setup/profile/model"
+import type { EvergreenDraft } from "@/setup/profile/model"
 
 const SceneEditor = defineAsyncComponent(() => import("./SceneEditor.vue"))
 
 const props = defineProps<{
   locale: Locale
   scenes: Record<string, SceneProfile>
+  evergreen: Record<string, EvergreenDraft>
+  activeTab: "scenes" | "evergreen"
   playlists: PlaylistScanResult["playlists"]
   valid: boolean
   attempted: boolean
   errors: string[]
+  evergreenErrors: string[]
 }>()
 const emit = defineEmits<{
   "update:scenes": [scenes: Record<string, SceneProfile>]
+  "update:evergreen": [evergreen: Record<string, EvergreenDraft>]
+  "update:activeTab": [tab: "scenes" | "evergreen"]
   removeScene: [id: string]
   openWallpaper: []
 }>()
@@ -41,7 +49,12 @@ const editing = ref<SceneEditorState | null>(null)
 const search = ref("")
 const selected = ref<string[]>([])
 const entries = computed(() => Object.entries(props.scenes))
+const evergreenCount = computed(() => Object.keys(props.evergreen).length)
 const playlistNames = computed(() => new Set(props.playlists.map((playlist) => playlist.name)))
+
+function setTab(value: string | number): void {
+  if (value === "scenes" || value === "evergreen") emit("update:activeTab", value)
+}
 const pending = computed(
   () => entries.value.filter(([, scene]) => playlistBindingStatus(scene.playlist, playlistNames.value) !== "bound").length,
 )
@@ -103,72 +116,91 @@ async function removeScene(id: string): Promise<void> {
       <TriangleAlertIcon /><AlertDescription>{{ shared.scenes.unavailable }}</AlertDescription>
       <Button variant="outline" size="sm" @click="emit('openWallpaper')">{{ shared.wallpaper.title }}</Button>
     </Alert>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-2" aria-live="polite">
-        <p class="text-sm text-muted-foreground">{{ copy.count(entries.length) }}</p>
-        <span v-if="pending" class="text-sm text-warning">{{ copy.pending(pending) }}</span>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <Button id="add-scene-presets" variant="outline" @click="editing = { kind: 'presets' }"
-          ><LayersIcon data-icon="inline-start" />{{ copy.addPresets }}</Button
-        >
-        <Button variant="ghost" @click="editing = { kind: 'create' }"
-          ><PlusIcon data-icon="inline-start" />{{ copy.create }}</Button
-        >
-      </div>
-    </div>
-    <Empty v-if="!entries.length" class="py-12">
-      <EmptyHeader
-        ><EmptyTitle>{{ copy.emptyTitle }}</EmptyTitle
-        ><EmptyDescription>{{ copy.emptyHelp }}</EmptyDescription></EmptyHeader
-      >
-    </Empty>
-    <template v-else>
-      <div class="flex items-center gap-3">
-        <Checkbox
-          :aria-label="copy.selectAll"
-          :model-value="allSelected ? true : someSelected ? 'indeterminate' : false"
-          @update:model-value="toggleAll"
-        />
-        <InputGroup class="max-w-sm"
-          ><InputGroupAddon><SearchIcon /></InputGroupAddon
-          ><InputGroupInput v-model="search" :aria-label="copy.search" :placeholder="copy.search"
-        /></InputGroup>
-        <Button v-if="selected.length" variant="ghost" size="sm" @click="selected = []">{{
-          copy.clearSelection
-        }}</Button>
-      </div>
-      <SceneBatchBinding
-        v-show="selected.length"
-        :locale="locale"
-        :selected-count="selected.length"
-        :playlists="playlists"
-        @apply="bindSelected"
-      />
-      <div v-if="visible.length" class="flex flex-col" :aria-label="copy.list">
-        <SceneBindingRow
-          v-for="[id, scene] in visible"
-          :key="id"
-          :id="id"
+    <Tabs :model-value="activeTab" class="gap-5" @update:model-value="setTab">
+      <TabsList>
+        <TabsTrigger value="scenes">{{ copy.tabCount(copy.tabs.scenes, entries.length) }}</TabsTrigger>
+        <TabsTrigger value="evergreen">{{ copy.tabCount(copy.tabs.evergreen, evergreenCount) }}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="scenes" class="flex flex-col gap-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2" aria-live="polite">
+            <p class="text-sm text-muted-foreground">{{ copy.count(entries.length) }}</p>
+            <span v-if="pending" class="text-sm text-warning">{{ copy.pending(pending) }}</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <Button id="add-scene-presets" variant="outline" @click="editing = { kind: 'presets' }"
+              ><LayersIcon data-icon="inline-start" />{{ copy.addPresets }}</Button
+            >
+            <Button variant="ghost" @click="editing = { kind: 'create' }"
+              ><PlusIcon data-icon="inline-start" />{{ copy.create }}</Button
+            >
+          </div>
+        </div>
+        <Empty v-if="!entries.length" class="py-12">
+          <EmptyHeader
+            ><EmptyTitle>{{ copy.emptyTitle }}</EmptyTitle
+            ><EmptyDescription>{{ copy.emptyHelp }}</EmptyDescription></EmptyHeader
+          >
+        </Empty>
+        <template v-else>
+          <div class="flex items-center gap-3">
+            <Checkbox
+              :aria-label="copy.selectAll"
+              :model-value="allSelected ? true : someSelected ? 'indeterminate' : false"
+              @update:model-value="toggleAll"
+            />
+            <InputGroup class="max-w-sm"
+              ><InputGroupAddon><SearchIcon /></InputGroupAddon
+              ><InputGroupInput v-model="search" :aria-label="copy.search" :placeholder="copy.search"
+            /></InputGroup>
+            <Button v-if="selected.length" variant="ghost" size="sm" @click="selected = []">{{
+              copy.clearSelection
+            }}</Button>
+          </div>
+          <SceneBatchBinding
+            v-show="selected.length"
+            :locale="locale"
+            :selected-count="selected.length"
+            :playlists="playlists"
+            @apply="bindSelected"
+          />
+          <div v-if="visible.length" class="flex flex-col" :aria-label="copy.list">
+            <SceneBindingRow
+              v-for="[id, scene] in visible"
+              :key="id"
+              :id="id"
+              :locale="locale"
+              :scene="scene"
+              :playlists="playlists"
+              :selected="selected.includes(id)"
+              :attempted="attempted"
+              @select="toggle(id, $event)"
+              @playlist="setPlaylist(id, $event)"
+              @edit="editing = { kind: 'edit', id }"
+              @remove="removeScene(id)"
+            />
+          </div>
+          <Empty v-else
+            ><EmptyHeader
+              ><EmptyTitle>{{ copy.noMatch }}</EmptyTitle></EmptyHeader
+            ><EmptyContent
+              ><Button variant="outline" @click="search = ''">{{ copy.clearSearch }}</Button></EmptyContent
+            ></Empty
+          >
+        </template>
+      </TabsContent>
+      <TabsContent value="evergreen">
+        <EvergreenSection
           :locale="locale"
-          :scene="scene"
+          :evergreen="evergreen"
           :playlists="playlists"
-          :selected="selected.includes(id)"
+          :has-scenes="entries.length > 0"
           :attempted="attempted"
-          @select="toggle(id, $event)"
-          @playlist="setPlaylist(id, $event)"
-          @edit="editing = { kind: 'edit', id }"
-          @remove="removeScene(id)"
+          :errors="evergreenErrors"
+          @update:evergreen="emit('update:evergreen', $event)"
         />
-      </div>
-      <Empty v-else
-        ><EmptyHeader
-          ><EmptyTitle>{{ copy.noMatch }}</EmptyTitle></EmptyHeader
-        ><EmptyContent
-          ><Button variant="outline" @click="search = ''">{{ copy.clearSearch }}</Button></EmptyContent
-        ></Empty
-      >
-    </template>
+      </TabsContent>
+    </Tabs>
     <FieldError
       v-if="(attempted && !valid) || errors.length"
       :errors="[...(attempted && !valid ? [shared.scenes.required] : []), ...errors]"

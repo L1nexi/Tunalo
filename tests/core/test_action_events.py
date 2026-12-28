@@ -46,6 +46,7 @@ APPLIED_DETAILS = {
     "selection": {
         "reason": "cascade",
         "dimension_budgets": {"weather": 0.75, "activity": 0.25},
+        "evergreen_budget": 0.0,
         "excluded_scenes": {"sunny": ["clear"]},
         "suppressed_scenes": {"day_work": 0.75},
     },
@@ -255,3 +256,34 @@ def test_action_log_formats_readable_positive_probabilities_only(tmp_path: Path,
     assert "probabilities={'雨天': 0.75, '日间工作': 0.25}" in message
     assert "晴天" not in message
     assert "sunny" not in message
+
+
+def test_action_event_and_log_record_evergreen_budget_and_resolved_playlist_name(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="Tunalo.Actions")
+    base = manual_apply(tick_id=1, executed=True)
+    evergreen_trace = replace(
+        base,
+        schedule=replace(
+            base.schedule,
+            selection=Selection(
+                probabilities={"ev_frieren": 1.0},
+                reason="evergreen_only",
+                evergreen_budget=1.0,
+            ),
+            decision=replace(
+                base.schedule.decision,
+                target=Scenes(["ev_frieren"]),
+                probabilities={"ev_frieren": 1.0},
+            ),
+            action=ActionResult(target_playlist="FRIEREN", selected_scene="ev_frieren", executed=True),
+        ),
+    )
+    writer = ActionEventWriter(JsonlEventLogger(str(tmp_path)), scene_name_resolver={"ev_frieren": "FRIEREN"}.get)
+    writer.on_tick(evergreen_trace)
+
+    (record,) = [json.loads(line) for line in next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8").splitlines()]
+    assert record["data"]["selection"]["reason"] == "evergreen_only"
+    assert record["data"]["selection"]["evergreen_budget"] == 1.0
+    message = next(entry.getMessage() for entry in caplog.records if entry.name == "Tunalo.Actions")
+    assert "selected_scene='FRIEREN'" in message
+    assert "probabilities={'FRIEREN': 1.0}" in message

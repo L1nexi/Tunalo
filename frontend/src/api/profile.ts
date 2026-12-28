@@ -16,6 +16,11 @@ export interface WeatherLocationProfile {
   longitude: number
 }
 
+export interface EvergreenProfile {
+  playlist: string
+  share: number
+}
+
 export interface Profile {
   version: 5
   setup_complete: true
@@ -25,6 +30,7 @@ export interface Profile {
     location: WeatherLocationProfile
   }
   scenes: Record<string, SceneProfile>
+  evergreen: Record<string, EvergreenProfile>
   matching: {
     preference_tiers: Dimension[][]
   }

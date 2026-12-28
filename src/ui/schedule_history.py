@@ -144,6 +144,7 @@ class SignalDto(ExportDto):
 class SelectionExplanationDto(ExportDto):
     reason: str
     dimension_budgets: dict[str, float]
+    evergreen_budget: float = 0.0
     excluded_scenes: dict[str, list[str]]
     suppressed_scenes: dict[str, float]
 
@@ -309,6 +310,7 @@ def map_tick_snapshot(trace: TickTrace) -> TickSnapshotDto:
             selection=SelectionExplanationDto(
                 reason=selection.reason,
                 dimension_budgets={dimension: _round_float(budget) for dimension, budget in selection.dimension_budgets.items()},
+                evergreen_budget=round(float(selection.evergreen_budget), 4),
                 excluded_scenes={scene_id: sorted(cues) for scene_id, cues in selection.excluded_scenes.items()},
                 suppressed_scenes={scene_id: _round_float(compat) for scene_id, compat in selection.scene_compat.items() if 0.0 < compat < 1.0},
             ),

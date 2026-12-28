@@ -287,6 +287,7 @@ def test_export_carries_session_metadata_and_runtime_config_summary(exported: tu
         "day_work": {"name": "日间工作", "playlist": "WORK", "situation": {"time": ["day"], "activity": ["work"]}},
         "rain": {"name": "雨天", "playlist": "RAIN", "situation": {"weather": ["rain", "snow"]}},
     }
+    assert payload["config"]["evergreen"] == {}
     assert payload["config"]["season"] == {"peaks": {"spring": 80, "summer": 172, "autumn": 265, "winter": 355}}
     assert payload["config"]["activity"]["work_matcher_count"] == 1
     assert payload["config"]["activity"]["leisure_matcher_count"] == 1
@@ -323,6 +324,7 @@ def test_export_flattens_ticks_removes_redundancy_and_disambiguates_active_scene
     assert think["selection"] == {
         "reason": "cascade",
         "dimension_budgets": {"weather": 0.75, "activity": 0.25},
+        "evergreen_budget": 0.0,
         "excluded_scenes": {},
         "suppressed_scenes": {"day_work": 0.75},
     }
@@ -412,3 +414,52 @@ def test_history_exports_conflicting_playlists_for_ambiguous_probe(tmp_path: Pat
         "display_count": 2,
         "issue": "multiple_wallpaper_playlists",
     }
+
+
+def test_history_exports_evergreen_config_and_non_zero_evergreen_budget(tmp_path: Path) -> None:
+    executable = tmp_path / "wallpaper64.exe"
+    executable.write_text("fake", encoding="utf-8")
+    (tmp_path / "config.json").write_text(
+        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["a"]}, {"name": "FRIEREN", "items": ["b"]}]}}}),
+        encoding="utf-8",
+    )
+    profile_with_evergreen = Profile.model_validate(
+        {
+            "wallpaper_engine_path": str(executable),
+            "weather": {"location": {"latitude": 31.23, "longitude": 121.47}},
+            "scenes": {"day_work": {"name": "日间工作", "situation": {"time": ["day"]}, "playlist": "WORK"}},
+            "evergreen": {"ev_frieren": {"playlist": "FRIEREN", "share": 0.25}},
+        }
+    )
+    ProfileStore(str(tmp_path)).commit(profile_with_evergreen)
+    manager = ConfigStore(str(tmp_path))
+    manager.load_initial_profile()
+
+    base = _make_trace(
+        tick_id=1, matched_scene="day_work", target_playlist="FRIEREN", selected_scene="ev_frieren", executed=True, action_kind=Action.APPLY
+    )
+    trace = TickTrace(
+        tick_id=base.tick_id,
+        ts=base.ts,
+        paused=base.paused,
+        pause_until=base.pause_until,
+        schedule=ScheduleResult(
+            context=base.schedule.context,
+            selection=Selection(
+                probabilities={"day_work": 0.75, "ev_frieren": 0.25},
+                reason="cascade",
+                dimension_budgets={Dimension.TIME: 0.75},
+                evergreen_budget=0.25,
+            ),
+            mode_evaluation=base.schedule.mode_evaluation,
+            decision=base.schedule.decision,
+            action=base.schedule.action,
+        ),
+    )
+    store = ScheduleHistoryStore()
+    store.update(trace)
+    path = ScheduleHistoryExporter(store, str(tmp_path), manager, session_id="evergreen001").export(now=EXPORT_TIME, version="1.2.3")
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+
+    assert payload["config"]["evergreen"] == {"ev_frieren": {"playlist": "FRIEREN", "share": 0.25}}
+    assert payload["ticks"][0]["think"]["selection"]["evergreen_budget"] == 0.25

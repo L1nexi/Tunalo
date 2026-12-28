@@ -1,5 +1,7 @@
 import type { ActivityProfile, Dimension, Locale, Profile, SceneProfile, WeatherLocationProfile } from "@/api/profile"
 import { copyActivity } from "./activity"
+import { buildEvergreen, evergreenFromProfile, sortedEvergreen } from "./evergreen"
+import type { EvergreenDraft } from "./evergreen"
 import { hasValidPreferences, normalizePreferenceTiers } from "./preferences"
 import { copyScenes, sortedScenes } from "./scenes"
 import { DISTURBANCE_PRESETS, requireNonNegativeInteger } from "./timing"
@@ -16,6 +18,7 @@ export interface ProfileDraft {
     }
   }
   scenes: Record<string, SceneProfile>
+  evergreen: Record<string, EvergreenDraft>
   matching: {
     preference_tiers: Dimension[][]
   }
@@ -41,6 +44,7 @@ export function createProfileDraft(profile: Profile | null, locale: Locale): Pro
         },
       },
       scenes: copyScenes(profile.scenes),
+      evergreen: evergreenFromProfile(profile.evergreen),
       matching: { preference_tiers: normalizePreferenceTiers(profile.matching.preference_tiers) },
       disturbance: { ...profile.disturbance },
       activity: copyActivity(profile.activity),
@@ -59,6 +63,7 @@ export function createProfileDraft(profile: Profile | null, locale: Locale): Pro
       },
     },
     scenes: {},
+    evergreen: {},
     matching: {
       preference_tiers: [],
     },
@@ -94,6 +99,7 @@ export function buildProfile(draft: ProfileDraft): Profile {
       },
     },
     scenes: copyScenes(draft.scenes),
+    evergreen: buildEvergreen(draft.evergreen),
     matching: { preference_tiers: normalizePreferenceTiers(draft.matching.preference_tiers) },
     disturbance: {
       startup_grace_seconds: requireNonNegativeInteger(draft.disturbance.startup_grace_seconds),
@@ -113,6 +119,7 @@ export function profileFingerprint(draft: ProfileDraft): string {
   return JSON.stringify({
     ...draft,
     scenes: sortedScenes(draft.scenes),
+    evergreen: sortedEvergreen(draft.evergreen),
     matching: { preference_tiers: normalizePreferenceTiers(draft.matching.preference_tiers) },
   })
 }

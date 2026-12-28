@@ -36,6 +36,7 @@ def test_diagnostic_summary_describes_the_parameters_a_tick_depends_on() -> None
             "day_work": {"name": "日间工作", "playlist": "WORK", "situation": {"time": ["day"], "activity": ["work"]}},
             "rain": {"name": "雨天", "playlist": "RAIN", "situation": {"weather": ["rain", "snow"]}},
         },
+        "evergreen": {},
         "matching": {
             "preference_tiers": [["weather"], ["activity", "time"]],
         },

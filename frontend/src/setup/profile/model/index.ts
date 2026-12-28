@@ -12,4 +12,13 @@ export {
   detectDisturbancePreset,
 } from "./timing"
 export type { DisturbancePreset } from "./timing"
-export { copyScene, copyScenes, sceneFingerprint, playlistBindingStatus } from "./scenes"
+export { copyScene, copyScenes, hasValidScenes, sceneFingerprint, playlistBindingStatus } from "./scenes"
+export {
+  duplicateEvergreenPlaylists,
+  evergreenFingerprint,
+  evergreenTotalPercent,
+  hasValidEvergreen,
+  hasValidEvergreenShares,
+  isValidSharePercent,
+} from "./evergreen"
+export type { EvergreenDraft } from "./evergreen"

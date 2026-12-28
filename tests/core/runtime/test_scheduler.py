@@ -18,10 +18,10 @@ import requests
 from app.event_logger import JsonlEventLogger
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
-from configurations.runtime_models import EvaluatorsConfig, SceneConfig, SchedulerConfig, WeatherEvaluatorConfig
+from configurations.runtime_models import EvaluatorsConfig, EvergreenConfig, SceneConfig, SchedulerConfig, WeatherEvaluatorConfig
 from core.models.context import Context, WeatherData
-from core.models.scheduling import FactualPlaylistStatus
-from core.models.selection import Dimension, TimeOfDay, Weather
+from core.models.scheduling import Action, FactualPlaylistStatus
+from core.models.selection import Activity, Dimension, TimeOfDay, Weather
 from core.models.situation import Situation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
@@ -461,3 +461,65 @@ def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Pat
 
     assert not restored.paused
     assert 0.0 < restored_claim < aged_claim < fresh_claim
+
+
+def _stub_engine_boundaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *playlists: str) -> tuple[str, list[list[str]]]:
+    executable = tmp_path / "wallpaper64.exe"
+    executable.touch()
+    (tmp_path / "config.json").write_text(
+        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": name, "items": ["item-1"]} for name in playlists]}}}),
+        encoding="utf-8",
+    )
+    commands: list[list[str]] = []
+
+    class Process:
+        def __init__(self, args: list[str], **kwargs: object) -> None:
+            self.returncode = 0
+            commands.append(list(args))
+
+        def wait(self, timeout: float) -> int:
+            return 0
+
+    monkeypatch.setattr("core.runtime.executor.subprocess.Popen", Process)
+    monkeypatch.setattr("win32gui.GetForegroundWindow", lambda: 0)
+    monkeypatch.setattr("ctypes.windll.shell32.SHQueryUserNotificationState", lambda pointer: 0)
+    monkeypatch.setattr("psutil.cpu_percent", lambda: 0.0)
+    monkeypatch.setattr(
+        "core.sensors.weather.fetch_weather",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
+    )
+    return str(executable), commands
+
+
+def test_engine_executes_evergreen_only_profile_via_we_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable, commands = _stub_engine_boundaries(tmp_path, monkeypatch, "FRIEREN")
+    config = SchedulerConfig(
+        wallpaper_engine_path=executable,
+        evergreen={"ev_frieren": EvergreenConfig(playlist="FRIEREN", share=0.2)},
+    )
+
+    result = Engine.from_config(config).schedule(paused=False, manual_requested=True)
+
+    assert result.selection.reason == "evergreen_only"
+    assert result.selection.probabilities == pytest.approx({"ev_frieren": 1.0})
+    assert result.decision.action == Action.APPLY
+    assert result.action.executed is True
+    assert result.action.selected_scene == "ev_frieren"
+    assert commands[-1][-1] == "FRIEREN"
+
+
+def test_engine_preserves_distinct_identities_when_scene_and_evergreen_share_a_playlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable, commands = _stub_engine_boundaries(tmp_path, monkeypatch, "SHARED")
+    config = SchedulerConfig(
+        wallpaper_engine_path=executable,
+        scenes={"work": SceneConfig(name="工作", playlist="SHARED", situation=Situation(activity=[Activity.WORK]))},
+        evergreen={"ev_shared": EvergreenConfig(playlist="SHARED", share=0.25)},
+    )
+
+    result = Engine.from_config(config).schedule(paused=False, manual_requested=True)
+
+    assert result.selection.probabilities == pytest.approx({"work": 0.75, "ev_shared": 0.25})
+    assert result.decision.action == Action.APPLY
+    assert result.action.executed is True
+    assert result.action.selected_scene in {"work", "ev_shared"}
+    assert commands[-1][-1] == "SHARED"

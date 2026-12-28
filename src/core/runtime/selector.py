@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from configurations.runtime_models import MatchingConfig
 from core.evaluators.base import Evaluator
@@ -116,15 +116,78 @@ def calculate_distribution[SceneKey: str](
     )
 
 
+_SHARE_TOLERANCE = 1e-9
+
+
+def apply_evergreen[SceneKey: str](
+    selection: Selection[SceneKey],
+    evergreen_shares: Mapping[SceneKey, float],
+) -> Selection[SceneKey]:
+    if not evergreen_shares:
+        return selection
+
+    raw_total = math.fsum(evergreen_shares.values())
+    if raw_total <= 0.0:
+        return selection
+
+    if not selection.scenes:
+        context_cap = 0.0
+    elif selection.scene_compat:
+        context_cap = max(selection.scene_compat.values())
+    else:
+        context_cap = 1.0
+
+    if raw_total >= 1.0 - _SHARE_TOLERANCE or context_cap <= 0.0:
+        context_budget = 0.0
+        evergreen_budget = 1.0
+        reason: Literal["cascade", "fallback", "no_safe_scenes", "evergreen_only"] = "evergreen_only"
+        probabilities = {scene_id: 0.0 for scene_id in selection.probabilities}
+        dimension_budgets: dict[Dimension, float] = {}
+    else:
+        context_budget = (1.0 - raw_total) * context_cap
+        evergreen_budget = 1.0 - context_budget
+        reason = selection.reason
+        probabilities = {scene_id: prob * context_budget for scene_id, prob in selection.probabilities.items()}
+        dimension_budgets = {dim: budget * context_budget for dim, budget in selection.dimension_budgets.items()}
+
+    for target_id, share in evergreen_shares.items():
+        probabilities[target_id] = evergreen_budget * (share / raw_total)
+
+    return Selection(
+        probabilities=probabilities,
+        evaluations=selection.evaluations,
+        reason=reason,
+        dimension_budgets=dimension_budgets,
+        evergreen_budget=evergreen_budget,
+        excluded_scenes=selection.excluded_scenes,
+        scene_compat=selection.scene_compat,
+    )
+
+
 class Selector:
-    def __init__(self, situations: Mapping[str, Situation], evaluators: list[Evaluator], config: MatchingConfig) -> None:
+    def __init__(
+        self,
+        situations: Mapping[str, Situation],
+        evaluators: list[Evaluator],
+        config: MatchingConfig,
+        evergreen_shares: Mapping[str, float] | None = None,
+    ) -> None:
         self.situations = dict(situations)
         self.evaluators = evaluators
         self.config = config
+        self.evergreen_shares = dict(evergreen_shares or {})
 
     def select(self, context: Context) -> Selection:
         evaluations = [evaluator.evaluate(context) for evaluator in self.evaluators]
-        return calculate_distribution(evaluations, self.situations, self.config.preference_tiers)
+        if self.situations:
+            contextual = calculate_distribution(evaluations, self.situations, self.config.preference_tiers)
+        else:
+            contextual = Selection(
+                probabilities={},
+                evaluations={evaluation.dimension: evaluation for evaluation in evaluations},
+                reason="no_safe_scenes",
+            )
+        return apply_evergreen(contextual, self.evergreen_shares)
 
     def export_state(self) -> dict[str, dict[str, Any]]:
         return {evaluator.dimension.value: evaluator.export_state() for evaluator in self.evaluators}

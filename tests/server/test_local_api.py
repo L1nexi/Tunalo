@@ -201,6 +201,45 @@ def test_profile_api_rejects_repeated_preference_without_changing_saved_profile(
     assert after == current
 
 
+def test_profile_api_persists_evergreen_after_save_and_reload(app, tmp_path: Path) -> None:
+    _, current = wsgi_get(app, "/api/profile")
+    draft = {**current["profile"], "evergreen": {"ev_frieren": {"playlist": "WORK", "share": 0.2}}}
+
+    status, saved = wsgi_put(app, "/api/profile", draft)
+    assert status.startswith("200")
+    assert saved["profile"]["evergreen"] == {"ev_frieren": {"playlist": "WORK", "share": 0.2}}
+
+    reloaded = ConfigStore(str(tmp_path))
+    reloaded.load_initial_profile()
+    read_status, body = wsgi_get(build_api_app(reloaded), "/api/profile")
+    assert read_status.startswith("200")
+    assert body["profile"]["evergreen"] == {"ev_frieren": {"playlist": "WORK", "share": 0.2}}
+
+
+@pytest.mark.parametrize(
+    "evergreen, expected_path",
+    [
+        pytest.param({"ev_a": {"playlist": "WORK", "share": 0.6}, "ev_b": {"playlist": "NEW", "share": 0.5}}, [], id="total_share_above_one"),
+        pytest.param({"ev_a": {"playlist": "WORK", "share": 1.2}}, ["evergreen", "ev_a", "share"], id="single_share_above_one"),
+        pytest.param({"ev_a": {"playlist": "WORK", "share": 0.2}, "ev_b": {"playlist": "WORK", "share": 0.3}}, [], id="duplicate_playlist"),
+        pytest.param({"day_work": {"playlist": "NEW", "share": 0.2}}, [], id="overlaps_scene_id"),
+    ],
+)
+def test_profile_api_rejects_invalid_evergreen_without_changing_saved_profile(
+    app, evergreen: dict[str, dict[str, object]], expected_path: list[str]
+) -> None:
+    _, current = wsgi_get(app, "/api/profile")
+    draft = {**current["profile"], "evergreen": evergreen}
+
+    bad_status, rejected = wsgi_put(app, "/api/profile", draft)
+
+    assert bad_status.startswith("422")
+    assert rejected["error"] == "invalid_profile"
+    assert any(issue["path"] == expected_path for issue in rejected["issues"])
+    _, after = wsgi_get(app, "/api/profile")
+    assert after == current
+
+
 def test_api_setup_scans_wallpaper_engine_playlists(tmp_path: Path):
     executable = _wallpaper_engine_path(tmp_path)
     app = build_api_app(ConfigStore(str(tmp_path / "profile")))

@@ -16,7 +16,7 @@ from core.models.context import Context, WeatherData, WindowData
 from core.models.selection import Activity, Cue, Dimension, DimensionEvaluation, Season, Selection, Signal, TimeOfDay, Weather
 from core.models.situation import Situation
 from core.models.weather import WeatherType
-from core.runtime.selector import Selector, calculate_distribution
+from core.runtime.selector import Selector, apply_evergreen, calculate_distribution
 
 RAIN = "rain"
 SNOW = "snow"
@@ -296,3 +296,66 @@ def test_selector_export_and_import_state_preserves_selection_behavior() -> None
 
     next_context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
     assert original.select(next_context) == restored.select(next_context)
+
+
+def test_evergreen_leaves_contextual_selection_unchanged_when_empty() -> None:
+    base = choose({"rain": (1.0, 0.5), "work": (1.0, 0.5)}, {RAIN: {"rain"}, WORK: {"work"}})
+    result = apply_evergreen(base, {})
+    assert result == base
+    assert result.evergreen_budget == 0.0
+
+
+def test_evergreen_reserves_exact_share_when_contextual_scenes_are_compatible() -> None:
+    base = choose({"rain": (1.0, 0.5), "work": (1.0, 0.5)}, {RAIN: {"rain"}, WORK: {"work"}})
+    mixed = apply_evergreen(base, {"ev_a": 0.2, "ev_b": 0.1})
+
+    assert mixed.reason == "cascade"
+    assert mixed.evergreen_budget == pytest.approx(0.3)
+    assert mixed.dimension_budgets == pytest.approx({Dimension.WEATHER: 0.35, Dimension.ACTIVITY: 0.35})
+    assert mixed.probabilities == pytest.approx({RAIN: 0.35, WORK: 0.35, "ev_a": 0.2, "ev_b": 0.1})
+
+
+def test_evergreen_keeps_exact_share_when_another_contextual_scene_remains_fully_compatible() -> None:
+    base = choose({"day": (-0.5, 0.0), "work": (0.0, 0.0)}, {DAY: {"day"}, WORK: {"work"}})
+    mixed = apply_evergreen(base, {"ev": 0.2})
+
+    assert mixed.reason == "fallback"
+    assert mixed.evergreen_budget == pytest.approx(0.2)
+    assert mixed.probabilities == pytest.approx({DAY: 0.4, WORK: 0.4, "ev": 0.2})
+
+
+def test_evergreen_smoothly_absorbs_share_as_all_contextual_scenes_approach_exclusion() -> None:
+    full = apply_evergreen(choose({"day": (1.0, 0.75)}, {DAY: {"day"}}), {"ev": 0.2})
+    half = apply_evergreen(choose({"day": (-0.5, 0.0)}, {DAY: {"day"}}), {"ev": 0.2})
+    almost = apply_evergreen(choose({"day": (-0.99, 0.0)}, {DAY: {"day"}}), {"ev": 0.2})
+    gone = apply_evergreen(choose({"day": (-1.0, 0.0)}, {DAY: {"day"}}), {"ev": 0.2})
+
+    assert full.probabilities == pytest.approx({DAY: 0.8, "ev": 0.2})
+    assert half.probabilities == pytest.approx({DAY: 0.4, "ev": 0.6})
+    assert half.evergreen_budget == pytest.approx(0.6)
+    assert almost.probabilities == pytest.approx({DAY: 0.008, "ev": 0.992})
+    assert gone.reason == "evergreen_only"
+    assert gone.probabilities == pytest.approx({"ev": 1.0})
+    assert gone.evergreen_budget == pytest.approx(1.0)
+    assert gone.dimension_budgets == {}
+    assert gone.excluded_scenes == {DAY: frozenset({TimeOfDay.DAY})}
+    assert gone.scene_compat == {DAY: 0.0}
+
+
+def test_evergreen_takes_full_distribution_when_shares_sum_to_one() -> None:
+    base = choose({"day": (1.0, 0.75)}, {DAY: {"day"}})
+    capped = apply_evergreen(base, {"ev_a": 0.25, "ev_b": 0.75})
+
+    assert capped.reason == "evergreen_only"
+    assert capped.probabilities == pytest.approx({DAY: 0.0, "ev_a": 0.25, "ev_b": 0.75})
+    assert capped.evergreen_budget == pytest.approx(1.0)
+    assert capped.dimension_budgets == {}
+
+
+def test_selector_normalizes_evergreen_shares_without_contextual_scenes() -> None:
+    selector = Selector({}, [TimeEvaluator(TimeEvaluatorConfig())], MatchingConfig(), {"ev_a": 0.2, "ev_b": 0.1})
+    evergreen_only = selector.select(Context())
+
+    assert evergreen_only.reason == "evergreen_only"
+    assert evergreen_only.probabilities == pytest.approx({"ev_a": 2.0 / 3.0, "ev_b": 1.0 / 3.0})
+    assert evergreen_only.evergreen_budget == pytest.approx(1.0)

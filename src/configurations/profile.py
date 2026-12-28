@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
@@ -48,6 +49,11 @@ class SceneProfile(ProfileModel):
     name: NonEmptyText
     situation: SituationProfile
     playlist: NonEmptyText
+
+
+class EvergreenProfile(ProfileModel):
+    playlist: NonEmptyText
+    share: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
 
 
 class WeatherLocationProfile(ProfileModel):
@@ -107,7 +113,29 @@ class Profile(ProfileModel):
     wallpaper_engine_path: NonEmptyText
     language: Literal["zh", "en"] | None = None
     weather: WeatherProfile
-    scenes: dict[NonEmptyText, SceneProfile] = Field(min_length=1)
+    scenes: dict[NonEmptyText, SceneProfile] = Field(default_factory=dict)
+    evergreen: dict[NonEmptyText, EvergreenProfile] = Field(default_factory=dict)
     matching: MatchingProfile = Field(default_factory=MatchingProfile)
     disturbance: DisturbanceProfile = Field(default_factory=DisturbanceProfile)
     activity: ActivityProfile | None = None
+
+    @model_validator(mode="after")
+    def validate_schedulable_targets(self) -> Self:
+        """Raise ValueError when target ids overlap, playlists repeat, no targets exist, or share exceeds 1.0."""
+        if not self.scenes and not self.evergreen:
+            raise ValueError("profile must define at least one scene or evergreen playlist")
+        overlap = sorted(set(self.scenes) & set(self.evergreen))
+        if overlap:
+            raise ValueError(f"evergreen ids cannot overlap with scene ids: {', '.join(overlap)}")
+        seen: set[str] = set()
+        duplicates: set[str] = set()
+        for entry in self.evergreen.values():
+            if entry.playlist in seen:
+                duplicates.add(entry.playlist)
+            seen.add(entry.playlist)
+        if duplicates:
+            raise ValueError(f"evergreen playlists must not repeat: {', '.join(sorted(duplicates))}")
+        total_share = math.fsum(entry.share for entry in self.evergreen.values())
+        if total_share > 1.0 + 1e-9:
+            raise ValueError("total evergreen share must not exceed 1.0")
+        return self

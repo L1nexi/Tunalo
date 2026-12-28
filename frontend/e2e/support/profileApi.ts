@@ -10,6 +10,7 @@ export const profile: Profile = {
     location: { name: "上海", latitude: 31.2304, longitude: 121.4737 },
   },
   scenes: { day_work: { name: "日间工作", playlist: "CASUAL_ANIME", situation: { time: ["day"], activity: ["work"] } } },
+  evergreen: {},
   matching: { preference_tiers: [] },
   disturbance: {
     startup_grace_seconds: 15,
@@ -24,7 +25,12 @@ export const profile: Profile = {
   },
 }
 
-export async function mockSetupApi(page: Page, hasProfile: boolean, settingsProfile: Profile = profile): Promise<void> {
+export async function mockSetupApi(
+  page: Page,
+  hasProfile: boolean,
+  settingsProfile: Profile = profile,
+  playlists: Array<{ name: string; item_count: number }> = [{ name: "CASUAL_ANIME", item_count: 60 }],
+): Promise<void> {
   let committed = structuredClone(settingsProfile)
   let exists = hasProfile
   await page.route(/\/api\/profile(?:\?.*)?$/, async (route) => {
@@ -37,7 +43,7 @@ export async function mockSetupApi(page: Page, hasProfile: boolean, settingsProf
     await route.fulfill({ json: { status: route.request().method() === "POST" ? "created" : "applied", profile: committed } })
   })
   await page.route("**/api/wallpaper-engine/playlist-scans", async (route) => {
-    await route.fulfill({ json: { wallpaper_engine_path: profile.wallpaper_engine_path, playlists: [{ name: "CASUAL_ANIME", item_count: 60 }] } })
+    await route.fulfill({ json: { wallpaper_engine_path: profile.wallpaper_engine_path, playlists } })
   })
 }
 

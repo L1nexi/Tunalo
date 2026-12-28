@@ -9,6 +9,18 @@ export function playlistBindingStatus(
   return available.has(playlist) ? "bound" : "unavailable"
 }
 
+export function hasValidScenes(
+  scenes: ProfileDraft["scenes"],
+  available: ReadonlySet<string>,
+): boolean {
+  return Object.values(scenes).every(
+    (scene) =>
+      scene.name.trim().length > 0 &&
+      Object.values(scene.situation).some((cues) => cues.length > 0) &&
+      playlistBindingStatus(scene.playlist, available) === "bound",
+  )
+}
+
 function copySituation(situation: SceneSituation, sort = false): SceneSituation {
   const copy: SceneSituation = {}
   const clone = <T extends string>(items: T[] | undefined): T[] | undefined => {

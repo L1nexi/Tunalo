@@ -60,8 +60,28 @@ const zh = {
   noPlaylistMatch: "没有匹配的播放列表。",
   bindingRequired: "请为此场景选择播放列表。",
   unavailablePlaylist: "已选播放列表不在扫描结果中，请重新选择。",
-  required: "至少添加一个场景，并为所有场景选择播放列表。",
+  required: "至少添加一个情境场景或一个常驻播单，并确保所有配置有效。",
   unavailable: "场景绑定需要至少一个包含壁纸的播放列表。",
+  tabs: {
+    scenes: "情境场景",
+    evergreen: "常驻播单",
+  },
+  tabCount: (label: string, n: number) => `${label} (${n})`,
+  evergreen: {
+    add: "添加常驻播单",
+    count: (n: number) => `${n} 个常驻播单`,
+    shareSummary: (total: number, remaining: number) => `常驻共占 ${total}%，其余 ${remaining}% 归情境调度`,
+    shareExceeds: (total: number) => `常驻总占比为 ${total}%，不能超过 100%。`,
+    shareFullNotice: "常驻共占 100%，已配置的情境场景暂不会参与分配。",
+    emptyTitle: "还没有常驻播单",
+    emptyHelp: "常驻播单不受天气、时间、季节或活动影响，始终按固定占比参与调度。",
+    shareLabel: "固定占比",
+    bindingRequired: "请选择常驻播放列表。",
+    invalidShare: "请输入 1% 到 100% 之间的整数。",
+    duplicatePlaylist: "该播单已在常驻列表中添加。",
+    allAssigned: "所有可用播单都已添加为常驻。",
+    list: "常驻播单列表",
+  },
 };
 
 const en = {
@@ -125,8 +145,28 @@ const en = {
   noPlaylistMatch: "No matching playlists.",
   bindingRequired: "Choose a playlist for this Scene.",
   unavailablePlaylist: "The selected playlist is missing from the scan. Choose another.",
-  required: "Add at least one scene and choose a playlist for every scene.",
+  required: "Add at least one contextual scene or evergreen playlist, and ensure every entry is valid.",
   unavailable: "Scene assignments need at least one playlist containing wallpapers.",
+  tabs: {
+    scenes: "Contextual scenes",
+    evergreen: "Evergreen",
+  },
+  tabCount: (label: string, n: number) => `${label} (${n})`,
+  evergreen: {
+    add: "Add evergreen playlist",
+    count: (n: number) => `${n} evergreen ${n === 1 ? "playlist" : "playlists"}`,
+    shareSummary: (total: number, remaining: number) => `${total}% evergreen, ${remaining}% contextual`,
+    shareExceeds: (total: number) => `Total evergreen share is ${total}% and cannot exceed 100%.`,
+    shareFullNotice: "Evergreen playlists use 100%, so contextual scenes will not be selected right now.",
+    emptyTitle: "No evergreen playlists yet",
+    emptyHelp: "Evergreen playlists ignore weather, time, season, and activity, keeping a fixed share.",
+    shareLabel: "Fixed share",
+    bindingRequired: "Choose an evergreen playlist.",
+    invalidShare: "Enter a whole number between 1% and 100%.",
+    duplicatePlaylist: "This playlist is already in the evergreen list.",
+    allAssigned: "All available playlists are already added.",
+    list: "Evergreen playlists",
+  },
 };
 
 export const SCENES_COPY = { zh, en };

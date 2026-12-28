@@ -8,6 +8,7 @@ from configurations.runtime_models import (
     ActivityMatcherConfig,
     DisturbanceConfig,
     EvaluatorsConfig,
+    EvergreenConfig,
     MatchingConfig,
     SceneConfig,
     SchedulerConfig,
@@ -39,6 +40,14 @@ class ProfileCompiler:
                     item_count=item_counts.get(scene.playlist, 0),
                 )
                 for scene_id, scene in profile.scenes.items()
+            },
+            evergreen={
+                evergreen_id: EvergreenConfig(
+                    playlist=entry.playlist,
+                    share=entry.share,
+                    item_count=item_counts.get(entry.playlist, 0),
+                )
+                for evergreen_id, entry in profile.evergreen.items()
             },
             matching=MatchingConfig(preference_tiers=profile.matching.preference_tiers),
             evaluators=EvaluatorsConfig(

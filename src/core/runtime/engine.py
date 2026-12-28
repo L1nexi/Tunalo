@@ -139,9 +139,13 @@ class Engine:
         ]
 
         scene_situations = {scene_id: scene.situation for scene_id, scene in config.scenes.items()}
-        selector = Selector(scene_situations, evaluators, config.matching)
+        evergreen_shares = {evergreen_id: entry.share for evergreen_id, entry in config.evergreen.items()}
+        selector = Selector(scene_situations, evaluators, config.matching, evergreen_shares)
         controller = Controller(config.timing, config.disturbance, scene_situations)
-        scene_bindings = {scene_id: SceneBinding(playlist=scene.playlist) for scene_id, scene in config.scenes.items()}
+        scene_bindings = {
+            **{scene_id: SceneBinding(playlist=scene.playlist) for scene_id, scene in config.scenes.items()},
+            **{evergreen_id: SceneBinding(playlist=entry.playlist) for evergreen_id, entry in config.evergreen.items()},
+        }
         actuator = Actuator(executor, scene_bindings)
 
         return EngineReplacement(

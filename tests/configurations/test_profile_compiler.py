@@ -231,3 +231,52 @@ def test_scene_profile_serializes_sorted_situation_and_compiles_to_domain_situat
     compiled = ProfileCompiler.compile(user_profile)
     assert compiled.scenes["winter_precip"].situation == Situation(season=[Season.WINTER], weather=[Weather.RAIN, Weather.SNOW])
     assert compiled.scenes["winter_precip"].situation.cues_for(Dimension.WEATHER) == frozenset({Weather.RAIN, Weather.SNOW})
+
+
+def test_v5_profile_without_evergreen_defaults_to_empty_evergreen() -> None:
+    legacy = profile()
+    assert legacy.evergreen == {}
+    assert ProfileCompiler.compile(legacy).evergreen == {}
+
+
+def test_profile_compiler_preserves_evergreen_ids_item_counts_and_float_sum_one() -> None:
+    with_evergreen = profile(
+        evergreen={
+            "frieren": {"playlist": "FRIEREN", "share": 0.1},
+            "photo": {"playlist": "PHOTO", "share": 0.2},
+            "anime": {"playlist": "ANIME", "share": 0.7},
+        }
+    )
+    compiled = ProfileCompiler.compile(with_evergreen, playlist_item_counts={"FRIEREN": 12, "PHOTO": 5})
+    assert {key: (entry.playlist, entry.share, entry.item_count) for key, entry in compiled.evergreen.items()} == {
+        "frieren": ("FRIEREN", 0.1, 12),
+        "photo": ("PHOTO", 0.2, 5),
+        "anime": ("ANIME", 0.7, 0),
+    }
+
+
+def test_profile_allows_evergreen_only_without_scenes() -> None:
+    user_profile = profile(scenes={}, evergreen={"ev-1": {"playlist": "FRIEREN", "share": 0.25}})
+    compiled = ProfileCompiler.compile(user_profile)
+    assert compiled.scenes == {}
+    assert compiled.evergreen["ev-1"].playlist == "FRIEREN"
+    assert compiled.evergreen["ev-1"].share == 0.25
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"scenes": {}, "evergreen": {}}, id="no_targets"),
+        pytest.param({"evergreen": {"rain": {"playlist": "FRIEREN", "share": 0.2}}}, id="overlaps_scene_id"),
+        pytest.param({"evergreen": {"a": {"playlist": "DUP", "share": 0.2}, "b": {"playlist": "DUP", "share": 0.3}}}, id="duplicate_playlist"),
+        pytest.param({"evergreen": {"a": {"playlist": "FRIEREN", "share": 0.0}}}, id="zero_share"),
+        pytest.param({"evergreen": {"a": {"playlist": "FRIEREN", "share": -0.1}}}, id="negative_share"),
+        pytest.param({"evergreen": {"a": {"playlist": "FRIEREN", "share": 1.01}}}, id="share_above_one"),
+        pytest.param({"evergreen": {"a": {"playlist": "A", "share": 0.6}, "b": {"playlist": "B", "share": 0.5}}}, id="total_share_above_one"),
+        pytest.param({"evergreen": {"a": {"playlist": "", "share": 0.2}}}, id="empty_playlist"),
+        pytest.param({"evergreen": {"": {"playlist": "FRIEREN", "share": 0.2}}}, id="empty_id"),
+    ],
+)
+def test_profile_rejects_invalid_evergreen_configurations(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        profile(**overrides)

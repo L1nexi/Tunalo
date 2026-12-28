@@ -135,7 +135,10 @@ class ConfigStore(ConfigReader):
             if self._snapshot is None:
                 return None
             scene = self._snapshot.config.scenes.get(scene_id)
-            return scene.name if scene is not None else None
+            if scene is not None:
+                return scene.name
+            evergreen = self._snapshot.config.evergreen.get(scene_id)
+            return evergreen.playlist if evergreen is not None else None
 
     def has_committed_profile(self) -> bool:
         """Check loaded and persisted initial Profile state.

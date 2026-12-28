@@ -43,6 +43,21 @@ export function describeProfileChanges(
       describe(after.scenes[id]),
     )
   }
+  for (const id of new Set([...Object.keys(before.evergreen), ...Object.keys(after.evergreen)])) {
+    const describeEvergreen = (entry: ProfileDraft["evergreen"][string] | undefined) => {
+      if (!entry) return copy.review.disabled
+      const share = entry.sharePercent === null ? empty : `${entry.sharePercent}%`
+      return `${entry.playlist || copy.review.awaitingPlaylist} · ${share}`
+    }
+    const playlistName = after.evergreen[id]?.playlist || before.evergreen[id]?.playlist
+    const label = playlistName ? copy.review.evergreenChangeLabel(playlistName) : copy.review.evergreen
+    add(
+      "scenes",
+      label,
+      describeEvergreen(before.evergreen[id]),
+      describeEvergreen(after.evergreen[id]),
+    )
+  }
   add(
     "scheduling",
     copy.review.response,

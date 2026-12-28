@@ -9,6 +9,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **常驻播单（Evergreen）**：在「场景绑定」页新增独立的常驻播单页签，可为任意播单指定 1%–100% 的固定占比，支持与情境场景共存或单独使用；情境层无可用场景时由常驻播单按比例平滑接管。
+
 ## [0.15.0] - 2026-12-28
 
 ### Changed

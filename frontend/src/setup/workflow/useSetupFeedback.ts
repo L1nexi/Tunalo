@@ -13,7 +13,7 @@ import type { PageFocus, SetupNavigation } from "./useSetupNavigation"
 
 function validationIssueField(path: Array<string | number>): string {
   const root = typeof path[0] === "string" ? path[0] : "profile"
-  if (root === "activity" || root === "scenes") return root
+  if (root === "activity" || root === "scenes" || root === "evergreen") return root
   if (root === "weather" && path[1] === "location") {
     return typeof path[2] === "string" ? `weather.location.${path[2]}` : "weather.location"
   }
@@ -32,6 +32,7 @@ export function useSetupFeedback(editor: ProfileEditor, navigation: SetupNavigat
   const validationIssues = ref<ValidationIssue[]>([])
   const submissionFailure = shallowRef<unknown>(null)
   const timingOpen = ref(false)
+  const scenesTab = ref<"scenes" | "evergreen">("scenes")
   const stepErrorText = computed(() => (stepError.value ? copy.value.errors[stepError.value] : ""))
   const submissionError = computed(() =>
     submissionFailure.value ? describeError(submissionFailure.value, locale.value) : "",
@@ -63,6 +64,7 @@ export function useSetupFeedback(editor: ProfileEditor, navigation: SetupNavigat
 
   function navigateToStep(id: StepId): void {
     const needsAttention = activePage.value === "review" && !isStepValid(id)
+    if (needsAttention && id === "scenes") scenesTab.value = navigation.evaluation.value.scenesErrorTab
     navigateTo(id, needsAttention ? "error" : "heading")
     if (!needsAttention) return
     if (id === "scheduling" && !hasValidTiming(draft.disturbance)) timingOpen.value = true
@@ -95,7 +97,9 @@ export function useSetupFeedback(editor: ProfileEditor, navigation: SetupNavigat
       return false
     }
     if (!allValid.value) {
-      navigateTo(missingSteps.value[0].id, "error")
+      const targetStep = missingSteps.value[0].id
+      if (targetStep === "scenes") scenesTab.value = navigation.evaluation.value.scenesErrorTab
+      navigateTo(targetStep, "error")
       stepError.value = "validation"
       return false
     }
@@ -111,6 +115,11 @@ export function useSetupFeedback(editor: ProfileEditor, navigation: SetupNavigat
     const page =
       STEP_ORDER.find((id) => error.payload.issues?.some((issue) => stepForIssue(issue.path) === id)) ??
       "review"
+    if (page === "scenes") {
+      const hasEvergreenIssue = error.payload.issues.some((issue) => issue.path[0] === "evergreen")
+      const hasSceneIssue = error.payload.issues.some((issue) => issue.path[0] === "scenes")
+      scenesTab.value = hasEvergreenIssue && !hasSceneIssue ? "evergreen" : "scenes"
+    }
     navigateTo(page, "error")
     if (error.payload.issues.some((issue) => issue.path[0] === "disturbance")) timingOpen.value = true
     stepError.value = "fieldValidation"
@@ -133,6 +142,7 @@ export function useSetupFeedback(editor: ProfileEditor, navigation: SetupNavigat
     submissionError,
     issuesByStep,
     timingOpen,
+    scenesTab,
     navigateTo,
     navigateToStep,
     clearStepFeedback,

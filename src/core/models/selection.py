@@ -101,8 +101,9 @@ class DimensionEvaluation:
 class Selection[SceneKey: str = str]:
     probabilities: dict[SceneKey, float]
     evaluations: dict[Dimension, DimensionEvaluation] = field(default_factory=dict)
-    reason: Literal["cascade", "fallback", "no_safe_scenes"] = "cascade"
+    reason: Literal["cascade", "fallback", "no_safe_scenes", "evergreen_only"] = "cascade"
     dimension_budgets: dict[Dimension, float] = field(default_factory=dict)
+    evergreen_budget: float = 0.0
     excluded_scenes: dict[SceneKey, frozenset[Cue]] = field(default_factory=dict)
     scene_compat: dict[SceneKey, float] = field(default_factory=dict)
 

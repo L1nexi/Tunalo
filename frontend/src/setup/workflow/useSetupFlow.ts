@@ -23,6 +23,11 @@ export function useSetupFlow(editor: ProfileEditor, scan: ReturnType<typeof useP
     clearStepFeedback("scenes")
   }
 
+  function updateEvergreen(value: ProfileDraft["evergreen"]): void {
+    editor.updateEvergreen(value)
+    clearStepFeedback("scenes")
+  }
+
   function updatePreferenceLayers(value: PreferenceLayer[]): void {
     editor.updatePreferenceLayers(value)
     clearStepFeedback("scheduling")
@@ -56,6 +61,7 @@ export function useSetupFlow(editor: ProfileEditor, scan: ReturnType<typeof useP
     ...feedback,
     updatePath,
     updateScenes,
+    updateEvergreen,
     removeScene,
     updatePreferenceLayers,
     addPreferenceLayer,
