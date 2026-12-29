@@ -122,7 +122,6 @@ def _profile_payload(wallpaper_engine_path: str, *, playlist: str = "WORK") -> d
         "wallpaper_engine_path": wallpaper_engine_path,
         "weather": {
             "location": {
-                "name": "上海",
                 "latitude": 31.2304,
                 "longitude": 121.4737,
             },
@@ -651,31 +650,17 @@ def test_api_create_minimal_profile_without_location_or_scenes_skips_weather_api
     assert body["profile"]["scenes"] == {}
 
 
-def test_api_apply_profile_skips_weather_api_when_only_location_name_changes(
-    config_store: ConfigStore,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def fail_if_called(*_args, **_kwargs):
-        raise AssertionError("weather API should not be called when only location.name changes")
-
-    monkeypatch.setattr("integrations.openmeteo.requests.get", fail_if_called)
+def test_api_apply_profile_rejects_removed_location_name_field(config_store: ConfigStore) -> None:
     app = build_api_app(config_store)
     draft = _profile_payload_for(config_store)
-    draft["language"] = "en"
     location = draft["weather"]["location"]
     assert location is not None
-    location.pop("name", None)
+    location["name"] = "上海"
 
     status, body = wsgi_put(app, "/api/profile", draft)
 
-    assert "200" in status
-    assert body["status"] == "applied"
-    assert body["profile"]["language"] == "en"
-    assert body["profile"]["weather"]["location"] == {
-        "name": "",
-        "latitude": location["latitude"],
-        "longitude": location["longitude"],
-    }
+    assert "422" in status
+    assert body["error"] == "invalid_profile"
 
 
 def test_api_apply_profile_succeeds_during_weather_outage_when_weather_is_unchanged(

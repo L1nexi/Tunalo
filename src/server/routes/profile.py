@@ -39,13 +39,6 @@ def _request_validation_issues(exc: ValidationError | ValueError | TypeError) ->
     return [{"path": [], "code": "json_type", "message": str(exc)}]
 
 
-def _weather_location_coords(profile: Profile) -> tuple[float, float] | None:
-    location = profile.weather.location
-    if location is None:
-        return None
-    return (location.latitude, location.longitude)
-
-
 def _weather_rejection_response(exc: WeatherRejected) -> dict[str, object]:
     bottle.response.status = 422
     return {
@@ -183,7 +176,7 @@ def register_profile_routes(app: bottle.Bottle, config_store: ConfigStore) -> No
             bottle.response.status = 404
             return {"error": "profile_not_found"}
 
-        weather_changed = _weather_location_coords(committed_profile) != _weather_location_coords(draft)
+        weather_changed = committed_profile.weather != draft.weather
         location = draft.weather.location
         logger.debug("Profile replace requested: weather_changed=%s", weather_changed)
         if weather_changed and location is not None and bottle.request.query.get("allow_unverified_weather") != "1":

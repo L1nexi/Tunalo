@@ -34,7 +34,6 @@ def _profile(wallpaper_engine_path: str, *, playlist: str = "WORK", scene_name: 
             "wallpaper_engine_path": wallpaper_engine_path,
             "weather": {
                 "location": {
-                    "name": "上海",
                     "latitude": 31.2304,
                     "longitude": 121.4737,
                 },
@@ -191,7 +190,7 @@ def test_config_store_resolves_evergreen_name_as_playlist(tmp_path: Path) -> Non
     profile = Profile.model_validate(
         {
             "wallpaper_engine_path": executable,
-            "weather": {"location": {"name": "上海", "latitude": 31.2304, "longitude": 121.4737}},
+            "weather": {"location": {"latitude": 31.2304, "longitude": 121.4737}},
             "scenes": {"day_work": {"name": "日间工作", "situation": {"time": ["day"]}, "playlist": "WORK"}},
             "evergreen": {"ev_frieren": {"playlist": "FRIEREN", "share": 0.2}},
         }

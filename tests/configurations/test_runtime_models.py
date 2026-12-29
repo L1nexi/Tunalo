@@ -15,7 +15,7 @@ def compiled_profile() -> SchedulerConfig:
         Profile.model_validate(
             {
                 "wallpaper_engine_path": "C:/Users/Someone/Private/wallpaper64.exe",
-                "weather": {"location": {"name": "上海", "latitude": 31.2304, "longitude": 121.4737}},
+                "weather": {"location": {"latitude": 31.2304, "longitude": 121.4737}},
                 "scenes": {
                     "day_work": {"name": "日间工作", "situation": {"time": ["day"], "activity": ["work"]}, "playlist": "WORK"},
                     "rain": {"name": "雨天", "situation": {"weather": ["snow", "rain"]}, "playlist": "RAIN"},

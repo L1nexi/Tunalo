@@ -11,7 +11,6 @@ export interface ActivityProfile {
 }
 
 export interface WeatherLocationProfile {
-  name?: string
   latitude: number
   longitude: number
 }

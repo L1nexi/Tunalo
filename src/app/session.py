@@ -6,14 +6,17 @@ import random
 import subprocess
 import sys
 import uuid
+from dataclasses import dataclass
+from typing import Literal
 
 from app.context import get_app_root
 from app.event_logger import JsonlEventLogger
-from app.startup import ensure_initial_profile
 from app.version import VERSION
 from app.weather_reminder import WeatherReminder
-from core.runtime.config_store import ConfigStore
+from configurations.profile import Profile, WeatherProfile
+from core.runtime.config_store import ConfigStore, ProfileApplyFailed, ProfileNotFoundError
 from core.runtime.scheduler import Scheduler
+from core.runtime.we_path import detect_wallpaper_engine_path
 from core.state.action_events import ActionEventWriter
 from core.state.schedule_history import ScheduleHistoryStore
 from server.app import build_api_app
@@ -25,6 +28,12 @@ from ui.tray import TrayIcon
 from ui.webview import focus_process_window
 
 logger = logging.getLogger("Tunalo")
+
+
+@dataclass(frozen=True)
+class StartupOutcome:
+    ready: bool
+    open_onboarding: bool
 
 
 class AppSession:
@@ -62,6 +71,50 @@ class AppSession:
             cmd.append("--onboarding")
         return subprocess.Popen(cmd, creationflags=creationflags)
 
+    def _ensure_initial_profile(
+        self,
+        config_store: ConfigStore,
+        port: int,
+        *,
+        default_language: Literal["zh", "en"] | None = None,
+    ) -> StartupOutcome:
+        """Ensure an initial Profile exists, auto-creating one when WE is detected.
+
+        Falls back to the minimal setup window when Wallpaper Engine cannot be
+        located automatically or its configuration cannot be read.
+
+        Raises:
+            Exception: If Profile loading or setup launch fails unexpectedly.
+        """
+        try:
+            config_store.load_initial_profile()
+            return StartupOutcome(ready=True, open_onboarding=False)
+        except ProfileNotFoundError:
+            pass
+
+        detected_path = detect_wallpaper_engine_path()
+        if detected_path is not None:
+            initial = Profile(
+                wallpaper_engine_path=detected_path,
+                language=default_language,
+                weather=WeatherProfile(location=None),
+            )
+            try:
+                config_store.create_initial_profile(initial)
+                logger.info("Auto-created initial Profile using detected Wallpaper Engine path: %s", detected_path)
+                return StartupOutcome(ready=True, open_onboarding=True)
+            except ProfileApplyFailed as exc:
+                logger.info("Auto-creating initial Profile failed (%s); falling back to minimal setup.", exc.stage)
+
+        logger.info("No Profile found; opening first-run setup.")
+        self._spawn_window_subprocess(port, setup=True).wait()
+
+        try:
+            config_store.load_initial_profile()
+        except ProfileNotFoundError:
+            return StartupOutcome(ready=False, open_onboarding=False)
+        return StartupOutcome(ready=True, open_onboarding=True)
+
     def run(self) -> None:
         """Create scheduler, start the local API server, and block on the system tray icon."""
         logger.info("Tunalo v%s starting (session=%s)...", self.app_version, self.session_id)
@@ -85,10 +138,6 @@ class AppSession:
             requested_port=self.api_port,
         )
 
-        def launch_setup() -> subprocess.Popen[bytes]:
-            logger.info("No Profile found; opening first-run setup.")
-            return self._spawn_window_subprocess(api_server.port, setup=True)
-
         try:
             try:
                 api_server.start()
@@ -99,8 +148,8 @@ class AppSession:
 
             from ui.i18n import current_lang
 
-            default_lang = current_lang if current_lang in ("zh", "en") else None
-            startup = ensure_initial_profile(config_store, launch_setup, default_language=default_lang)
+            default_lang: Literal["zh", "en"] | None = current_lang if current_lang in ("zh", "en") else None
+            startup = self._ensure_initial_profile(config_store, api_server.port, default_language=default_lang)
             if not startup.ready:
                 logger.info("First-run setup closed before completion.")
                 return

@@ -147,7 +147,6 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
     draft.wallpaper_engine_path = next.wallpaper_engine_path
     wallpaperPathInput.value = next.wallpaper_engine_path
     draft.language = next.language
-    draft.weather.location.name = next.weather.location.name
     draft.weather.location.latitude = next.weather.location.latitude
     draft.weather.location.longitude = next.weather.location.longitude
     draft.scenes = next.scenes
@@ -220,7 +219,6 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
     locationEstimateError.value = ""
     try {
       const loc = await detectLocation()
-      draft.weather.location.name = ""
       draft.weather.location.latitude = loc.latitude
       draft.weather.location.longitude = loc.longitude
       locationEstimateMessage.value = copy.value.weather.detected(loc.city ?? null)
@@ -247,7 +245,6 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
   }
 
   function clearWeatherLocation(): void {
-    draft.weather.location.name = ""
     draft.weather.location.latitude = null
     draft.weather.location.longitude = null
     locationEstimateMessage.value = ""

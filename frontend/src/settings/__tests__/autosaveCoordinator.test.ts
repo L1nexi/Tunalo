@@ -264,7 +264,7 @@ describe("AutosaveCoordinator", () => {
 
     // Clear coordinates, then undo back to the unverified coordinates while Open-Meteo is still down
     const cleared = createProfileDraft(coordinator.getCommittedProfile(), "zh")
-    cleared.weather.location = { name: "", latitude: null, longitude: null }
+    cleared.weather.location = { latitude: null, longitude: null }
     coordinator.applyChange(cleared, "clear", { availablePlaylists: playlists, hasScannedPlaylists: true })
     await flush()
     expect(coordinator.getCommittedProfile().weather.location).toBeNull()

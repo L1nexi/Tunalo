@@ -76,10 +76,7 @@ function cloneJson<T>(value: T): T {
 
 function buildLocation(location: ProfileDraft["weather"]["location"]): WeatherLocationProfile | null {
   if (isLocationEmpty(location) || !hasValidLocation(location)) return null
-  const trimmedName = location.name?.trim()
-  return trimmedName
-    ? { name: trimmedName, latitude: location.latitude, longitude: location.longitude }
-    : { latitude: location.latitude, longitude: location.longitude }
+  return { latitude: location.latitude, longitude: location.longitude }
 }
 
 /** Merge valid draft sections against fallback so local staged edits never block unrelated saves. */

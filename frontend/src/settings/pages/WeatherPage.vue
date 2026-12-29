@@ -68,9 +68,6 @@ function syncAndCommit(): void {
   const nextLon = rawLon === "" ? null : parseNumberInput(rawLon)
   const changed =
     draft.weather.location.latitude !== nextLat || draft.weather.location.longitude !== nextLon
-  if (changed) {
-    draft.weather.location.name = ""
-  }
   draft.weather.location.latitude = nextLat
   draft.weather.location.longitude = nextLon
   if (!changed && weatherState.value.status !== "rejected" && weatherState.value.status !== "unreachable") {

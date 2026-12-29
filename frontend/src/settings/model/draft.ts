@@ -13,7 +13,6 @@ export interface ProfileDraft {
   language: Locale | null
   weather: {
     location: {
-      name?: string
       latitude: number | null
       longitude: number | null
     }
@@ -40,7 +39,6 @@ export function createProfileDraft(profile: Profile | null, locale: Locale): Pro
       language: profile.language,
       weather: {
         location: {
-          name: profile.weather.location?.name ?? "",
           latitude: profile.weather.location?.latitude ?? null,
           longitude: profile.weather.location?.longitude ?? null,
         },
@@ -60,7 +58,6 @@ export function createProfileDraft(profile: Profile | null, locale: Locale): Pro
     language: locale,
     weather: {
       location: {
-        name: "",
         latitude: null,
         longitude: null,
       },
@@ -112,17 +109,10 @@ export function buildProfile(draft: ProfileDraft): Profile {
     if (!hasValidLocation(location)) {
       throw new Error("invalid_location_coordinates")
     }
-    const trimmedName = location.name?.trim()
-    builtLocation = trimmedName
-      ? {
-          name: trimmedName,
-          latitude: location.latitude,
-          longitude: location.longitude,
-        }
-      : {
-          latitude: location.latitude,
-          longitude: location.longitude,
-        }
+    builtLocation = {
+      latitude: location.latitude,
+      longitude: location.longitude,
+    }
   }
   if (!draft.wallpaper_engine_path.trim()) {
     throw new Error("wallpaper_engine_path_required")
@@ -165,12 +155,7 @@ export function profileFingerprint(draft: ProfileDraft): string {
     setup_complete: draft.setup_complete,
     wallpaper_engine_path: draft.wallpaper_engine_path.trim(),
     language: draft.language,
-    weather: {
-      location: {
-        latitude: draft.weather.location.latitude,
-        longitude: draft.weather.location.longitude,
-      },
-    },
+    weather: draft.weather,
     scenes: sortedScenes(draft.scenes),
     evergreen: sortedEvergreen(draft.evergreen),
     matching: { preference_tiers: normalizePreferenceTiers(draft.matching.preference_tiers) },

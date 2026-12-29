@@ -49,18 +49,15 @@ def _parse_library_folders(steam_path: str) -> list[str]:
     return libraries
 
 
-def resolve_wallpaper_engine_path(configured_path: str) -> str | None:
-    """Resolve wallpaper64.exe from a configured path or Steam libraries.
+def validate_wallpaper_engine_path(path: str) -> str | None:
+    """Return *path* if it points to an existing Wallpaper Engine executable."""
+    if path and os.path.isfile(path):
+        return path
+    return None
 
-    When ``configured_path`` is a non-empty string, this function only checks
-    that exact path and never falls back to auto-detection. An empty string
-    means "auto-detect".
-    """
-    if configured_path:
-        if os.path.isfile(configured_path):
-            return configured_path
-        return None
 
+def detect_wallpaper_engine_path() -> str | None:
+    """Auto-detect wallpaper64.exe from Steam libraries."""
     steam = _steam_install_path()
     if steam:
         for lib in _parse_library_folders(steam):

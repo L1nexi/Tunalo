@@ -7,7 +7,7 @@ import bottle
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from core.runtime.we_config import WEConfigProber, WEConfigReadError
-from core.runtime.we_path import resolve_wallpaper_engine_path
+from core.runtime.we_path import detect_wallpaper_engine_path, validate_wallpaper_engine_path
 from integrations.ip_location import LocationDetectionUnavailable, detect_city_location
 
 logger = logging.getLogger("Tunalo.API")
@@ -66,7 +66,11 @@ def register_profile_support_routes(app: bottle.Bottle) -> None:
                 "issues": issues,
             }
 
-        executable = resolve_wallpaper_engine_path(scan_request.wallpaper_engine_path)
+        executable = (
+            validate_wallpaper_engine_path(scan_request.wallpaper_engine_path)
+            if scan_request.wallpaper_engine_path
+            else detect_wallpaper_engine_path()
+        )
         if executable is None:
             bottle.response.status = 404
             return {"error": "wallpaper_engine_executable_not_found"}

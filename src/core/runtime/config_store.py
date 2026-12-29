@@ -11,7 +11,7 @@ from configurations.profile_compiler import ProfileCompiler
 from configurations.profile_store import ProfileStore
 from configurations.runtime_models import SchedulerConfig
 from core.runtime.we_config import WEConfigProber
-from core.runtime.we_path import resolve_wallpaper_engine_path
+from core.runtime.we_path import validate_wallpaper_engine_path
 
 logger = logging.getLogger("Tunalo.Config")
 
@@ -208,7 +208,7 @@ class ConfigStore(ConfigReader):
             ValueError: If the Wallpaper Engine executable cannot be resolved.
             WEConfigReadError: If Wallpaper Engine configuration cannot be read.
         """
-        if resolve_wallpaper_engine_path(profile.wallpaper_engine_path) is None:
+        if validate_wallpaper_engine_path(profile.wallpaper_engine_path) is None:
             raise ValueError("wallpaper_engine_executable_not_found")
         item_counts = WEConfigProber(profile.wallpaper_engine_path).probe_item_counts()
         return ProfileCompiler.compile(profile, playlist_item_counts=item_counts)

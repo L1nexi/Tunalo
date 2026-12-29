@@ -60,25 +60,6 @@ describe("profile model (relaxed v5)", () => {
     expect(() => buildProfile(outOfRange)).toThrow("invalid_location_coordinates")
   })
 
-  it("preserves non-empty weather location name and omits blank name", () => {
-    const named: Profile = {
-      ...baseProfile,
-      weather: { location: { name: "  上海  ", latitude: 31.23, longitude: 121.47 } },
-    }
-    const namedDraft = createProfileDraft(named, "zh")
-    expect(buildProfile(namedDraft).weather.location).toEqual({
-      name: "上海",
-      latitude: 31.23,
-      longitude: 121.47,
-    })
-
-    namedDraft.weather.location.name = "   "
-    expect(buildProfile(namedDraft).weather.location).toEqual({
-      latitude: 31.23,
-      longitude: 121.47,
-    })
-  })
-
   it("scales evergreen shares proportionally to exactly 100%", () => {
     const scaled = scaleEvergreenTo100({
       a: { playlist: "A", sharePercent: 90 },
