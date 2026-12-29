@@ -31,6 +31,10 @@ class WeatherReminder:
         """
         weather = trace.schedule.context.weather
         if weather is None:
+            self._weather_key = None
+            self._monitored_elapsed = 0.0
+            self._notified = False
+            self._last_tick_ts = 0.0
             return
 
         key = (weather.source_fingerprint, weather.last_success_at)

@@ -13,6 +13,8 @@ date: 2026-09-23
 
 2026-12-26 修订第 2、3 条：第 2 条中「`PUT /api/profile` 等待调度器应用结果」与第 3 条中「调度线程通过应用队列处理更新」被 [ADR-0007](0007-config-read-write-separation-and-scheduler-consumption.md) 取代，现改为 `ConfigStore` 同步编译落盘并发布版本化快照、`Scheduler` 作为 `ConfigReader` 只读消费者在 tick 间收敛。
 
+2026-12-30 补充修订：首次启动阻塞向导与前端草稿审阅提交约定被 [ADR-0009](0009-non-blocking-profile-and-autosave-settings.md) 取代，现允许空场景/空常驻与空坐标，日常设置改为即时保存、局部暂挂与会话撤销栈。
+
 ## 背景
 
 首次配置和运行时设置需要共享配置编辑能力。原有 HTTP 服务位于 `ui/`，接口沿用首次引导的 `setup` 命名；设置窗口的进程状态和聚焦策略散落在应用入口。需要划清 HTTP、桌面表现与配置应用的职责。

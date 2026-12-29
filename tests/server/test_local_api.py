@@ -610,6 +610,74 @@ def test_api_replace_profile_requires_existing_resource(tmp_path: Path):
     assert body == {"error": "profile_not_found"}
 
 
+def test_api_apply_profile_clears_location_without_calling_weather_api(config_store: ConfigStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("weather API should not be called when location is cleared")
+
+    monkeypatch.setattr("integrations.openmeteo.requests.get", fail_if_called)
+    app = build_api_app(config_store)
+    draft = _profile_payload_for(config_store)
+    draft["weather"] = {"location": None}
+
+    status, body = wsgi_put(app, "/api/profile", draft)
+
+    assert "200" in status
+    assert body["status"] == "applied"
+    assert body["profile"]["weather"] == {"location": None}
+
+
+def test_api_create_minimal_profile_without_location_or_scenes_skips_weather_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("weather API should not be called when location is None")
+
+    monkeypatch.setattr("integrations.openmeteo.requests.get", fail_if_called)
+    executable = _wallpaper_engine_path(tmp_path)
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
+    minimal = {
+        "version": 5,
+        "setup_complete": True,
+        "wallpaper_engine_path": executable,
+        "language": "zh",
+        "weather": {"location": None},
+        "scenes": {},
+        "evergreen": {},
+    }
+
+    status, body = wsgi_post(app, "/api/profile", minimal)
+
+    assert "201" in status
+    assert body["status"] == "created"
+    assert body["profile"]["weather"] == {"location": None}
+    assert body["profile"]["scenes"] == {}
+
+
+def test_api_apply_profile_skips_weather_api_when_only_location_name_changes(
+    config_store: ConfigStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("weather API should not be called when only location.name changes")
+
+    monkeypatch.setattr("integrations.openmeteo.requests.get", fail_if_called)
+    app = build_api_app(config_store)
+    draft = _profile_payload_for(config_store)
+    draft["language"] = "en"
+    location = draft["weather"]["location"]
+    assert location is not None
+    location.pop("name", None)
+
+    status, body = wsgi_put(app, "/api/profile", draft)
+
+    assert "200" in status
+    assert body["status"] == "applied"
+    assert body["profile"]["language"] == "en"
+    assert body["profile"]["weather"]["location"] == {
+        "name": "",
+        "latitude": location["latitude"],
+        "longitude": location["longitude"],
+    }
+
+
 def test_api_apply_profile_succeeds_during_weather_outage_when_weather_is_unchanged(
     config_store,
     monkeypatch,

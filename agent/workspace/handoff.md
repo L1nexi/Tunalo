@@ -1,47 +1,41 @@
 # 工作交接
 
-更新时间：2026-12-27。分支：`dev`，基线提交：`28c4932`。
+更新时间：2026-12-30。分支：`dev`，基线提交：`98d30a1`。
 
 ## 当前任务
 
-场景选择模型 v2（[ADR-0008](../../docs/adr/0008-policy-signal-seam-and-soft-cascade-selection.md)、[已归档规格](../../docs/archived/done/SELECTION_MODEL_V2_SPEC.md)）阶段 A/B/C 及领域术语统一与 `Situation` 重设计（Profile v5）已全部完成，待审阅提交。
+Tunalo 前端现代化重写、非阻塞 Profile 放宽与 ADR-0009 落地已全部完成并通过全量验证，待审阅提交。
 
 ### 已完成范围
 
-- **阶段 A（提交 `5c73730`）**：落地扁平决策契约与无全局阈值两阶段软级联 `Selector`，适配 `ActionEventWriter` 与 `ScheduleHistory`，移除旧硬级联与全局阈值温度超参。
-- **阶段 B（提交 `97d9c05`）**：四类评估器迁移至原生 `(fit, claim)` 信号模型；`WeatherEvaluator` 支持隔天钝化与升级刷新并由 `Engine` 托管到 `state.json["engine"]` 跨重启延续；`ActivityEvaluator` 改为二阶临界阻尼惯性滤波（`tau_active = 65s`，`OTHER`/离座 `600s` 线性衰减）。
-- **术语统一与强类型 `Situation` 重设计（提交 `61ae47e`、`8e59067`）**：
-  - 统一核心术语：`ContextVariable → Dimension`、`ItemSignal → Signal`、`Policy → Evaluator`、`PolicyOutput → DimensionEvaluation`；
-  - 将 `Association` 与扁平 `SemanticItem` 重设计为分维度 `StrEnum`（`Season` / `TimeOfDay` / `Weather` / `Activity`、`Cue`）与纯标准库 `Situation` + Profile 层 `SituationProfile`（经 `ProfileCompiler` 编译为 `Situation`），删除 `VARIABLE_SEMANTIC_ITEMS`；
-  - Profile 升为第 5 版（`associations → situation`，前后端、E2E 与文档同步更新，拒绝旧版 v4）。
-- **阶段 C（工作区改动，待审阅提交）**：
-  - 移除旧调参工具 `tools/tuning/`、`tests/tools/test_tuning.py`、开发期绘图依赖 `numpy` / `matplotlib`、`pytest.ini` 的 `tuning` 标记、`scripts/build.bat` 的对应排除项、`.gitignore` 的 `tools/tuning/runs/` 与 `docs/DEVELOPMENT.md` 的调参说明；
-  - 清理 `src/core/math_utils.py` 中无调用者的 `softmax` 与 `time_decaying_activation`（及对应单测）；
-  - 使用实装代码对双机两周真实日志完成一次性离线回放核验（不入库）：
-    - 深度工作（无降水，`work >= 0.5`）：两机休闲概率均严格为 `0.0000`；工作占比均值家用机 `0.875` / 工位机 `0.823`，保留冬季/黄昏氛围曝光；
-    - 多日降水（模拟 `start` 跨重启保持）：两机均告别 v0.14.0 全程 `0.000` 隐身，家用机雨景 `0.326–0.697`、工位机 `0.242–0.711`（0 次归零、0 次 100% 锁死）；`12-18` 呈现 `light_drizzle(0.350) → drizzle(0.500) → dense_drizzle(0.650)` 升级刷新，随后 `12-19/20` 温和回落至 `0.213`；
-    - 压力测试（补绑 `clear` / `cloudy` 单项预设且天气置顶）：晴/阴下天气预算约 `0.268–0.292`，活动、时段与季节均保持实质性出场；
-    - 边界抖动（旧跨 `0.90` / `-0.10` 且 `old_tv >= 0.20`）：相邻平均 TV 距离家用机 `0.384 → 0.107`、工位机 `0.484 → 0.086`；
-    - 1200 轮逐秒轨迹（`schedule-history-20261225T063722.101556Z.json`）：匹配器标签 0 偏差，最大单步 TV 距离 `0.2359 → 0.0067`，无阈值悬崖跳变（5 次 `top1` 交替均为 `0.3432` 附近平滑穿越）；
-  - Event Log 暂不新增显式 schema 版本字段；
-  - 新增待办「情境试算 / What-if 预览与矩阵验证」至 `docs/TODO.md`；
-  - 归档 `SELECTION_MODEL_V2_SPEC.md` 至 `docs/archived/done/`，更新 ADR-0003/0004/0008、`docs/index.md` 与 `CHANGELOG.md`。
-
-## 已关闭的未决问题
-
-1. **各 Evaluator 内部模型与参数**：已在阶段 B 逐个确认并实现。
-2. **`tools/tuning/` 处置**：确认移除，后续由 `docs/TODO.md` 中的 What-if 试算预览与矩阵验证替代。
-3. **离线回放脚本与 Event Log schema 版本**：一次性回放脚本不入库；Event Log 暂不加显式 schema 版本字段。
+- **文档与领域术语（ADR-0009）**：
+  - 新增 [ADR-0009](../../docs/adr/0009-non-blocking-profile-and-autosave-settings.md)，修订 [ADR-0001](../../docs/adr/0001-productization-server-and-profile-editor.md) 与 [docs/index.md](../../docs/index.md)；
+  - 更新 [CONTEXT.md](../../CONTEXT.md)（`leisure` 官方中文由「娱乐」统一为「休闲」）；
+  - 更新 [CHANGELOG.md](../../CHANGELOG.md) `[Unreleased]` 与 [docs/TODO.md](../../docs/TODO.md)（关闭「修正同页校验后的字段焦点」）。
+- **后端非阻塞放宽**：
+  - 保持 Profile `version: 5` 向后兼容，放宽 `weather.location` 可为 `None`、`scenes` 与 `evergreen` 可同时为空（`src/configurations/profile.py`、`profile_compiler.py`）；
+  - `POST`/`PUT /api/profile` 仅在目标坐标非空且未跳过校验时请求 Open-Meteo（`src/server/routes/profile.py`）；
+  - `WeatherReminder` 在 `context.weather is None` 时重置逾期计时（`src/app/weather_reminder.py`）；
+  - `ensure_initial_profile` 自动探测 `wallpaper64.exe`，成功即自动创建初始 Profile 入驻托盘并附带 `--onboarding` / `?onboarding=1` 打开设置窗展示 3 步聚光灯引导（`src/app/startup.py`、`session.py`、`main.py`、`src/ui/webview.py`）。
+- **前端整体重写（`frontend/src/settings/`）**：
+  - 主题升级为 Catppuccin Latte（浅色）与 Catppuccin Mocha（深色），新增 `--control-border` 确保全部静止控件与焦点环通过 WCAG 1.4.11（实测深色 `3.08:1` / 浅色 `3.37:1`，聚焦 `7.40:1` / `6.16:1`）；
+  - 修复 `theme.ts` 无 pywebview 时 300ms 回退 `localStorage` 避免浏览器开发态白屏；清理 `ui/` 遗留 `rounded-2xl`/`3xl`、`border-l-4`、`w-4 h-4` 与误装的 `cn` 包；修复 `Checkbox` 半选态与 `Switch` 高对比边框；
+  - 拆解为 `SettingsShell`（3 组 6 页紧凑侧栏 + 居中画布 + 窄窗 `<768px` 固定顶栏与 `Sheet` 抽屉）、`MinimalSetupGate`、`OnboardingSpotlight` 与 6 个现代化水平分组页面（`常规`、`Wallpaper Engine`、`天气与地点`、`场景与播单`、`调度风格`、`活动识别`）；
+  - 实现纯 TS `HistoryStack`（30 步 `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`）与串行合并 `AutosaveCoordinator`（离散即时保存、坐标/等待时间失焦或 `Ctrl+S` 验证、局部非法态暂挂、历史已验证坐标撤销免重验）；
+  - 移除旧 `frontend/src/setup/` 与 15 个细碎旧 E2E，建立双层测试缝（Seam 1: Vitest 单测；Seam 2: 6 个场景化 Playwright E2E）。
 
 ## 本轮验证
 
-- `.\.venv\Scripts\python.exe -m pytest -q`：`424 passed in 9.93s`（`0 deselected`；首轮出现 1 次 `pystray` Win32 类名注册竞态 `WinError 1410`，重跑通过）。
+- `.\.venv\Scripts\python.exe -m pytest -q`：`458 passed`
 - `.\.venv\Scripts\python.exe -m ruff check .`：`All checks passed!`
-- `.\.venv\Scripts\python.exe -m ruff format --check .`：`110 files already formatted`
-- `git grep -n "tuning\|softmax\|time_decaying_activation" -- src tests scripts pytest.ini requirements-dev.txt .gitignore docs/DEVELOPMENT.md`：0 命中。
+- `.\.venv\Scripts\python.exe -m ruff format --check .`：`109 files already formatted`
+- `cd frontend && npm run type-check && npm run build-only`：通过（Vite clean build）
+- `cd frontend && npm run test:unit`：`2 passed (10 tests)`
+- `cd frontend && npm run test:e2e -- --reporter=line --workers=2`：`11 passed`
+- `impeccable.exe detect --json frontend/src`：退出码 `0`，输出 `[]`
+- 实机截图（14 张，含 Latte/Mocha/EN/640px/聚光灯/级联菜单/行内编辑/常驻超限红条）与对比度脚本核验通过：天气状态图标 `16×16`、英文侧栏零截断、窄窗零横向溢出。
 
-## 后续方向
+## 下一步
 
-- 审阅并提交阶段 C 改动；
-- 注意本机真实运行配置 `config/profile.json` 如仍为 v4，升级启动前需重建为 Profile v5；
-- 按 `docs/TODO.md` 优先级推进后续功能（如多显示器支持、情境试算 / What-if 预览与矩阵验证）。
+- 审阅并提交本次改动；
+- 按需实机双击启动 `main.py` 验证 Windows 托盘与 WebView2 窗口（含首次无 `profile.json` 时的自动探测与聚光灯引导）。

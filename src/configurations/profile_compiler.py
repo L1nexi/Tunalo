@@ -53,8 +53,8 @@ class ProfileCompiler:
             evaluators=EvaluatorsConfig(
                 activity=ActivityEvaluatorConfig(matchers=cls._compile_activity_matchers(profile.activity)),
                 weather=WeatherEvaluatorConfig(
-                    lat=location.latitude,
-                    lon=location.longitude,
+                    lat=location.latitude if location is not None else None,
+                    lon=location.longitude if location is not None else None,
                     fetch_interval=600,
                     request_timeout=10,
                 ),

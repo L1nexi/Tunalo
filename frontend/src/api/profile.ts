@@ -27,7 +27,7 @@ export interface Profile {
   wallpaper_engine_path: string
   language: Locale | null
   weather: {
-    location: WeatherLocationProfile
+    location: WeatherLocationProfile | null
   }
   scenes: Record<string, SceneProfile>
   evergreen: Record<string, EvergreenProfile>

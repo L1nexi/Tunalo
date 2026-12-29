@@ -112,6 +112,38 @@ def test_system_sleep_gap_is_ignored_while_normal_ticks_still_count() -> None:
     assert notifications == [2]
 
 
+def test_weather_reminder_resets_when_location_is_cleared() -> None:
+    notifications: list[int] = []
+    reminder = WeatherReminder(notifications.append)
+    no_weather = ScheduleResult(
+        context=Context(weather=None),
+        selection=Selection(probabilities={}, reason="no_safe_scenes"),
+        mode_evaluation=ModeEvaluation(mode=DecisionMode.NORMAL),
+        decision=Decision(
+            action=Action.NOOP,
+            target=Scenes(),
+            timing=TimingEvaluation(
+                active_scenes=Scenes(),
+                distance=None,
+                reference_distance=0.0,
+                interval=None,
+                elapsed=0.0,
+                startup_remaining=0.0,
+            ),
+            disturbance=DisturbanceEvaluation(),
+        ),
+        action=ActionResult(),
+    )
+
+    feed(reminder, schedule_at(1000.0, "source-a"), 1000, 8000)
+    feed(reminder, no_weather, 8001, 8005)
+    feed(reminder, schedule_at(1000.0, "source-a"), 8006, 15205)
+    assert notifications == []
+
+    feed(reminder, schedule_at(1000.0, "source-a"), 15206, 15206)
+    assert notifications == [2]
+
+
 def test_weather_reminder_logs_a_warning_when_it_notifies(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING, logger="Tunalo.WeatherReminder")
     reminder = WeatherReminder(lambda _hours: None)

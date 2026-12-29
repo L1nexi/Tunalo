@@ -1,4 +1,3 @@
-
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn-vue/tailwind.css";
@@ -23,8 +22,11 @@
     --color-chart-1: var(--chart-1);
     --color-ring: var(--ring);
     --color-input: var(--input);
+    --color-control-border: var(--control-border);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-overlay: var(--overlay);
     --color-success: var(--success);
     --color-warning: var(--warning);
     --color-accent-foreground: var(--accent-foreground);
@@ -47,84 +49,85 @@
     --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* Catppuccin Latte (Light) */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    /* 品牌强调色"暮紫"：色相 292，避开语义红 25°/琥珀 60°/绿 163°；浅色取暗档、深色取亮档。
-       字面 oklch 而非 var(--color-violet-*)：Tailwind v4 只发射被工具类引用的主题变量，
-       且官方刻度饱和度 0.25+ 过鲜（2026-09-30 对比稿定稿，见 docs §6）。 */
-    --primary: oklch(0.55 0.13 292);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.967 0 0);
-    --secondary-foreground: oklch(0.21 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.465 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.5 0.18 25);
-    --success: oklch(0.596 0.145 163.2);
-    /* 浅色警告色按 14px 文字校准（对白底 ≥4.5:1，实测 5.0）；深色档维持原值不参与此约束。 */
-    --warning: oklch(0.55 0.12 60);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.61 0.13 292);
-    --chart-1: oklch(0.865 0 0);
-    --chart-2: oklch(0.715 0 0);
-    --chart-3: oklch(0.609 0 0);
-    --chart-4: oklch(0.52 0 0);
-    --chart-5: oklch(0.45 0 0);
-    --radius: 0.625rem;
-    /* 圆角三档：页面容器 rounded-xl(14px) > 内部容器 rounded-lg(10px) > 表单控件 rounded-md(8px)。
-       各 ui 原语原有的 rounded-2xl 已按此层级显式改写而非重映射 token，保持与 Tailwind 刻度语义一致；
-       依据见 docs/FRONTEND_UX_UI_REVIEW_2026-09-28.md §6 第二阶段条目。 */
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --background: #f6f7fb;
+    --foreground: #2c2f42;
+    --card: #ffffff;
+    --card-foreground: #2c2f42;
+    --popover: #ffffff;
+    --popover-foreground: #2c2f42;
+    --primary: #7c3fc9;
+    --primary-foreground: #ffffff;
+    --secondary: #e8ebf3;
+    --secondary-foreground: #2c2f42;
+    --muted: #e6e9f0;
+    --muted-foreground: #5c6078;
+    --accent: #e4e7f1;
+    --accent-foreground: #2c2f42;
+    --destructive: #c92a46;
+    --destructive-foreground: #ffffff;
+    --overlay: rgba(17, 17, 27, 0.45);
+    --success: #2c7a26;
+    --warning: #a65f0d;
+    --border: #d5dae6;
+    --input: #ffffff;
+    --control-border: #858ba4;
+    --ring: #7c3fc9;
+    --chart-1: #7c3fc9;
+    --chart-2: #209fb5;
+    --chart-3: #1e66f5;
+    --chart-4: #df8e1d;
+    --chart-5: #ea76cb;
+    --radius: 0.5rem;
+    --sidebar: #eceff5;
+    --sidebar-foreground: #2c2f42;
+    --sidebar-primary: #7c3fc9;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #dfe3ee;
+    --sidebar-accent-foreground: #2c2f42;
+    --sidebar-border: #d5dae6;
+    --sidebar-ring: #7c3fc9;
 }
 
+/* Catppuccin Mocha (Dark) */
 .dark {
-    --background: oklch(0.13 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.75 0.11 292);
-    --primary-foreground: oklch(0.145 0 0);
-    --secondary: oklch(0.274 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.72 0.15 25);
-    --success: oklch(0.765 0.177 163.2);
-    --warning: oklch(0.828 0.16 76);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.68 0.11 292);
-    --chart-1: oklch(0.865 0 0);
-    --chart-2: oklch(0.715 0 0);
-    --chart-3: oklch(0.609 0 0);
-    --chart-4: oklch(0.52 0 0);
-    --chart-5: oklch(0.45 0 0);
-    --sidebar: oklch(0.175 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.985 0 0);
-    --sidebar-primary-foreground: oklch(0.145 0 0);
-    --sidebar-accent: oklch(0.24 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #1e1e2e;
+    --foreground: #cdd6f4;
+    --card: #242538;
+    --card-foreground: #cdd6f4;
+    --popover: #26273b;
+    --popover-foreground: #cdd6f4;
+    --primary: #cba6f7;
+    --primary-foreground: #11111b;
+    --secondary: #313244;
+    --secondary-foreground: #cdd6f4;
+    --muted: #2a2c40;
+    --muted-foreground: #a6adc8;
+    --accent: #313244;
+    --accent-foreground: #cdd6f4;
+    --destructive: #f38ba8;
+    --destructive-foreground: #11111b;
+    --overlay: rgba(10, 10, 18, 0.62);
+    --success: #a6e3a1;
+    --warning: #f9e2af;
+    --border: #36384e;
+    --input: #1b1c2b;
+    --control-border: #6c7086;
+    --ring: #cba6f7;
+    --chart-1: #cba6f7;
+    --chart-2: #89b4fa;
+    --chart-3: #94e2d5;
+    --chart-4: #fab387;
+    --chart-5: #f5c2e7;
+    --sidebar: #181825;
+    --sidebar-foreground: #cdd6f4;
+    --sidebar-primary: #cba6f7;
+    --sidebar-primary-foreground: #11111b;
+    --sidebar-accent: #2c2d42;
+    --sidebar-accent-foreground: #cdd6f4;
+    --sidebar-border: #2e3044;
+    --sidebar-ring: #cba6f7;
 }
 
 @layer base {
@@ -136,17 +139,51 @@
   }
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
-    @apply bg-background text-foreground;
-    @apply font-sans;
+    @apply bg-background text-foreground font-sans antialiased;
     min-width: 320px;
     min-height: 100dvh;
-    }
+  }
+  ::selection {
+    background-color: color-mix(in srgb, var(--primary) 26%, transparent);
+    color: var(--foreground);
+  }
+  input,
+  textarea {
+    caret-color: var(--primary);
+  }
   button,
   [role="button"] {
     -webkit-tap-highlight-color: transparent;
   }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--muted-foreground) 28%, transparent);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--muted-foreground) 48%, transparent);
+  }
+}
+
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.no-spinner {
+  appearance: textfield;
+  -moz-appearance: textfield;
 }
 
 @media (prefers-reduced-motion: reduce) {

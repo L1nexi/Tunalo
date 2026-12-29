@@ -22,6 +22,8 @@ def _parse_args() -> argparse.Namespace:
 
     Window subprocess flags (internal — suppressed from help):
         --window      Launch the webview window
+        --setup       Open the minimal setup path gate
+        --onboarding  Start with the dismissible onboarding spotlight
         --port        API port of the in-process HTTP server
         --locale      UI language for the webview client
 
@@ -40,6 +42,7 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--window", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--setup", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--onboarding", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--locale", default="en", help=argparse.SUPPRESS)
     return parser.parse_args()
@@ -51,7 +54,7 @@ def _resolve_config_path(config_arg: str) -> str:
     return os.path.join(get_app_root(), config_arg)
 
 
-def _run_window(port: int, locale: str, config_dir: str, *, setup: bool = False) -> None:
+def _run_window(port: int, locale: str, config_dir: str, *, setup: bool = False, onboarding: bool = False) -> None:
     """Webview subprocess entry point."""
     from app.autostart import AutostartRegistration, build_autostart_command
     from ui.webview import AppWindow
@@ -59,7 +62,7 @@ def _run_window(port: int, locale: str, config_dir: str, *, setup: bool = False)
     script = None if getattr(sys, "frozen", False) else Path(get_app_root()) / "main.py"
     autostart = AutostartRegistration(build_autostart_command(Path(sys.executable), Path(config_dir), script=script))
     path = "/setup/" if setup else "/"
-    AppWindow(port, locale, autostart=autostart, path=path).create_and_block()
+    AppWindow(port, locale, autostart=autostart, path=path, onboarding=onboarding).create_and_block()
 
 
 def main() -> None:
@@ -68,7 +71,7 @@ def main() -> None:
 
     if args.window:
         setup_logger()
-        _run_window(args.port, args.locale, _resolve_config_path(args.config), setup=args.setup)
+        _run_window(args.port, args.locale, _resolve_config_path(args.config), setup=args.setup, onboarding=args.onboarding)
         return
 
     single_instance = SingleInstance()

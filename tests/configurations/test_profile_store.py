@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -75,6 +76,20 @@ def test_profile_store_failed_replace_preserves_previous_profile(tmp_path):
             store.commit(_profile(playlist="NEW"))
 
     assert store.load() == current
+
+
+def test_profile_store_commit_round_trips_minimal_empty_profile(tmp_path: Path) -> None:
+    store = ProfileStore(str(tmp_path))
+    minimal = Profile(wallpaper_engine_path=r"C:\Wallpaper Engine\wallpaper64.exe")
+
+    committed = store.commit(minimal)
+
+    assert store.load() == committed
+    payload = json.loads((tmp_path / PROFILE_FILE_NAME).read_text(encoding="utf-8"))
+    assert payload["version"] == 5
+    assert payload["weather"] == {"location": None}
+    assert payload["scenes"] == {}
+    assert payload["evergreen"] == {}
 
 
 def test_profile_store_rejects_legacy_v4_profile(tmp_path):

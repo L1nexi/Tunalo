@@ -63,7 +63,7 @@ class WeatherLocationProfile(ProfileModel):
 
 
 class WeatherProfile(ProfileModel):
-    location: WeatherLocationProfile
+    location: WeatherLocationProfile | None = None
 
 
 class DisturbanceProfile(ProfileModel):
@@ -112,7 +112,7 @@ class Profile(ProfileModel):
     setup_complete: Literal[True] = True
     wallpaper_engine_path: NonEmptyText
     language: Literal["zh", "en"] | None = None
-    weather: WeatherProfile
+    weather: WeatherProfile = Field(default_factory=WeatherProfile)
     scenes: dict[NonEmptyText, SceneProfile] = Field(default_factory=dict)
     evergreen: dict[NonEmptyText, EvergreenProfile] = Field(default_factory=dict)
     matching: MatchingProfile = Field(default_factory=MatchingProfile)
@@ -121,9 +121,7 @@ class Profile(ProfileModel):
 
     @model_validator(mode="after")
     def validate_schedulable_targets(self) -> Self:
-        """Raise ValueError when target ids overlap, playlists repeat, no targets exist, or share exceeds 1.0."""
-        if not self.scenes and not self.evergreen:
-            raise ValueError("profile must define at least one scene or evergreen playlist")
+        """Raise ValueError when target ids overlap, playlists repeat, or evergreen share exceeds 1.0."""
         overlap = sorted(set(self.scenes) & set(self.evergreen))
         if overlap:
             raise ValueError(f"evergreen ids cannot overlap with scene ids: {', '.join(overlap)}")

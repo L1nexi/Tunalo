@@ -66,6 +66,7 @@ ADR 记录已确定的架构选择及其理由。接口签名、执行步骤与�
 | [ADR-0006](adr/0006-in-process-events-and-scheduler-consumption.md)          | 原进程内事件管线的决策与弃用原因；现采用显式接口与 tick listener。    | 已弃用 |
 | [ADR-0007](adr/0007-config-read-write-separation-and-scheduler-consumption.md) | 配置读写分离、版本化快照读模型 `ConfigReader`、调度器只读消费及核心去 UI 耦合。 | Accepted |
 | [ADR-0008](adr/0008-policy-signal-seam-and-soft-cascade-selection.md)        | 领域判断下沉 Policy、拆清贴合／排斥与舞台认领的 Seam，及无阈值两阶段软级联选择。 | Accepted |
+| [ADR-0009](adr/0009-non-blocking-profile-and-autosave-settings.md)           | 放宽 Profile 完整性边界实现非阻塞首次启动，并将设置界面转为即时保存与会话撤销栈。 | Accepted |
 
 ## Archived: Outdated
 

@@ -54,9 +54,16 @@ def test_profile_rejects_hidden_or_presentation_disturbance_fields(field):
         profile(disturbance={field: 1})
 
 
-def test_profile_requires_an_enabled_scene():
-    with pytest.raises(ValidationError):
-        profile(scenes={})
+def test_profile_allows_empty_scenes_and_null_location() -> None:
+    user_profile = profile(scenes={}, evergreen={}, weather={"location": None})
+    assert user_profile.scenes == {}
+    assert user_profile.evergreen == {}
+    assert user_profile.weather.location is None
+    compiled = ProfileCompiler.compile(user_profile)
+    assert compiled.scenes == {}
+    assert compiled.evergreen == {}
+    assert compiled.evaluators.weather.lat is None
+    assert compiled.evaluators.weather.lon is None
 
 
 def test_compiled_preference_changes_distribution_using_real_policies():
@@ -266,7 +273,6 @@ def test_profile_allows_evergreen_only_without_scenes() -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        pytest.param({"scenes": {}, "evergreen": {}}, id="no_targets"),
         pytest.param({"evergreen": {"rain": {"playlist": "FRIEREN", "share": 0.2}}}, id="overlaps_scene_id"),
         pytest.param({"evergreen": {"a": {"playlist": "DUP", "share": 0.2}, "b": {"playlist": "DUP", "share": 0.3}}}, id="duplicate_playlist"),
         pytest.param({"evergreen": {"a": {"playlist": "FRIEREN", "share": 0.0}}}, id="zero_share"),

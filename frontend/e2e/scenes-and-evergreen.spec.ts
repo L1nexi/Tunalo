@@ -1,0 +1,98 @@
+import { expect, test } from "@playwright/test"
+import { mockTunaloApi } from "./support/profileApi"
+
+test("cascading preset submenu adds scene, inline editor updates, and combobox saves on Enter", async ({ page }) => {
+  const api = await mockTunaloApi(page)
+  await page.goto("/?locale=zh&test=1")
+
+  // Open cascading preset menu
+  await page.locator("#add-scene-button").click()
+  await page.getByRole("menuitem", { name: "天气" }).hover()
+  await page.getByRole("menuitem", { name: "雨天" }).click()
+  // Close submenu and root dropdown menu
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("Escape")
+
+  await expect(page.getByTitle("雨天")).toBeVisible()
+  await expect(page.getByText("未绑定播单（暂未保存）")).toBeVisible()
+
+  // Bind playlist via keyboard filter + Enter
+  const picker = page.getByRole("button", { name: "雨天", exact: true })
+  await picker.click()
+  await page.getByPlaceholder("输入名称筛选，回车选择…").fill("LOFI")
+  await page.keyboard.press("Enter")
+
+  await expect
+    .poll(() => Object.values(api.getCommitted().scenes).find((s) => s.name === "雨天")?.playlist)
+    .toBe("LOFI_RAIN")
+
+  // Inline edit existing scene without modal dialog
+  await page.getByRole("button", { name: "编辑: 雨天" }).click()
+  await page.locator("#inline-scene-name").fill("雨夜窗景")
+  await page.getByRole("button", { name: "完成" }).click()
+  await expect(page.getByText("雨夜窗景", { exact: true })).toBeVisible()
+  await expect
+    .poll(() => Object.values(api.getCommitted().scenes).some((s) => s.name === "雨夜窗景"))
+    .toBe(true)
+})
+
+test("evergreen overflow blocks save with red alert and scales back to 100%", async ({ page }) => {
+  const api = await mockTunaloApi(page)
+  await page.goto("/?locale=zh&test=1")
+
+  await page.getByRole("tab", { name: /常驻播单/ }).click()
+  await page.locator("#add-evergreen-button").click()
+  const firstPicker = page.locator("[id^='evergreen-playlist-']").first()
+  await firstPicker.click()
+  await page.getByRole("option", { name: "CASUAL_ANIME" }).click()
+
+  await page.locator("#add-evergreen-button").click()
+  const secondPicker = page.locator("[id^='evergreen-playlist-']").nth(1)
+  await secondPicker.click()
+  await page.getByRole("option", { name: "LOFI_RAIN" }).click()
+
+  const firstShare = page.locator("[id^='evergreen-share-']").first()
+  await firstShare.fill("95")
+  await firstShare.blur()
+  await expect(page.getByText("超过 100%")).toBeVisible()
+  // Committed state remains at the previous valid total (20% + 20% = 40%)
+  const committedTotalBeforeScale = Object.values(api.getCommitted().evergreen).reduce(
+    (sum, entry) => sum + Math.round(entry.share * 100),
+    0,
+  )
+  expect(committedTotalBeforeScale).toBe(40)
+
+  await page.getByRole("button", { name: "缩放到 100%" }).click()
+  await expect
+    .poll(() => {
+      const values = Object.values(api.getCommitted().evergreen)
+      const total = values.reduce((sum, entry) => sum + Math.round(entry.share * 100), 0)
+      return total
+    })
+    .toBe(100)
+})
+
+test("combobox supports Tab selection and empty custom scene name shows validation without page errors", async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on("pageerror", (error) => pageErrors.push(error.message))
+
+  const api = await mockTunaloApi(page)
+  await page.goto("/?locale=zh&test=1")
+
+  // Open custom scene creator and submit empty name
+  await page.locator("#add-scene-button").click()
+  await page.getByRole("menuitem", { name: "自定义场景…" }).click()
+  await page.getByRole("button", { name: "完成" }).click()
+  await expect(page.getByText("请填写场景名称。")).toBeVisible()
+  expect(pageErrors).toEqual([])
+  await page.getByRole("button", { name: "取消" }).click()
+
+  // Rebind existing scene using Tab completion
+  const picker = page.getByRole("button", { name: "日间工作", exact: true })
+  await picker.click()
+  await page.getByPlaceholder("输入名称筛选，回车选择…").fill("LOFI")
+  await page.keyboard.press("Tab")
+  await expect
+    .poll(() => Object.values(api.getCommitted().scenes)[0]?.playlist)
+    .toBe("LOFI_RAIN")
+})

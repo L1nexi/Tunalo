@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("Tunalo.WebView")
 
-# frontend/src/setup/workspace/useSetupWindow.ts 监听同名事件，把关闭决定交回页面。
+# frontend/src/settings/store/useSettingsStore.ts 监听同名事件，把关闭决定交回页面。
 _NATIVE_CLOSE_EVENT = "tunalo:native-close-request"
 
 WM_SETICON = 0x0080
@@ -142,8 +142,10 @@ class AppWindow:
         path: str = "/",
         title_key: str = "setup_title",
         appearance: AppearanceStore | None = None,
+        onboarding: bool = False,
     ) -> None:
-        self._url = f"http://127.0.0.1:{api_port}{path}?locale={locale}"
+        onboarding_query = "&onboarding=1" if onboarding else ""
+        self._url = f"http://127.0.0.1:{api_port}{path}?locale={locale}{onboarding_query}"
         self._title = t(title_key)
         self._appearance = appearance if appearance is not None else AppearanceStore(Path(get_data_dir()) / "appearance.json")
         self._autostart = autostart

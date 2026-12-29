@@ -45,7 +45,7 @@ class AppSession:
         self.app_version = app_version
         self.session_id = session_id if session_id is not None else uuid.uuid4().hex[:12]
 
-    def _spawn_window_subprocess(self, port: int, *, setup: bool = False) -> subprocess.Popen[bytes]:
+    def _spawn_window_subprocess(self, port: int, *, setup: bool = False, onboarding: bool = False) -> subprocess.Popen[bytes]:
         """Spawn a detached webview subprocess loading the local host URL."""
         from ui.i18n import current_lang
 
@@ -58,6 +58,8 @@ class AppSession:
         cmd.extend(("--window", f"--port={port}", f"--locale={current_lang}", f"--config={self.config_dir}"))
         if setup:
             cmd.append("--setup")
+        if onboarding:
+            cmd.append("--onboarding")
         return subprocess.Popen(cmd, creationflags=creationflags)
 
     def run(self) -> None:
@@ -95,8 +97,11 @@ class AppSession:
                 TrayIcon.show_startup_error(exc)
                 sys.exit(1)
 
-            profile_ready = ensure_initial_profile(config_store, launch_setup)
-            if not profile_ready:
+            from ui.i18n import current_lang
+
+            default_lang = current_lang if current_lang in ("zh", "en") else None
+            startup = ensure_initial_profile(config_store, launch_setup, default_language=default_lang)
+            if not startup.ready:
                 logger.info("First-run setup closed before completion.")
                 return
 
@@ -107,8 +112,16 @@ class AppSession:
             tray = TrayIcon(scheduler, scene_name_resolver=config_store.get_scene_name)
             reminder = WeatherReminder(tray.notify_weather_unavailable)
             scheduler.add_tick_listener(reminder.on_tick)
+            pending_onboarding = startup.open_onboarding
+
+            def spawn_settings() -> subprocess.Popen[bytes]:
+                nonlocal pending_onboarding
+                open_onboarding = pending_onboarding
+                pending_onboarding = False
+                return self._spawn_window_subprocess(api_server.port, onboarding=open_onboarding)
+
             settings_window = SettingsWindowController(
-                spawn=lambda: self._spawn_window_subprocess(api_server.port),
+                spawn=spawn_settings,
                 focus=focus_process_window,
             )
             tray.on_show_settings = settings_window.show
@@ -119,6 +132,8 @@ class AppSession:
                 session_id=self.session_id,
             ).export
             scheduler.start()
+            if startup.open_onboarding:
+                settings_window.show()
             tray.run()
         except Exception as exc:
             logger.critical("Failed to start application: %s", exc, exc_info=True)
