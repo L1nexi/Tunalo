@@ -59,6 +59,7 @@ const filterMode = ref<"all" | "unbound">("all")
 const editingId = ref<string | null>(null)
 const creatingCustom = ref(false)
 const menuOpen = ref(false)
+let ctrlPressedForSelect = false
 
 const entries = computed(() => Object.entries(draft.scenes))
 const existingKeys = computed(() => new Set(entries.value.map(([, scene]) => situationKey(scene.situation))))
@@ -86,7 +87,7 @@ function isPresetAdded(preset: ScenePreset): boolean {
   return existingKeys.value.has(situationKey(preset.situation))
 }
 
-function addSinglePreset(preset: ScenePreset): void {
+function addSinglePreset(preset: ScenePreset, focusNewRow: boolean): void {
   if (isPresetAdded(preset)) return
   const id = crypto.randomUUID()
   const name = copy.value.scenes.presetNames[preset.id]
@@ -96,6 +97,23 @@ function addSinglePreset(preset: ScenePreset): void {
   }
   commitChange(copy.value.scenes.undoAdd(name))
   toast(copy.value.scenes.presetAdded(name))
+  if (focusNewRow) {
+    void nextTick(() => document.getElementById(`scene-playlist-${id}`)?.focus())
+  }
+}
+
+function onPresetPointerDown(event: PointerEvent): void {
+  ctrlPressedForSelect = event.ctrlKey || event.metaKey
+}
+
+function onSelectPreset(event: Event, preset: ScenePreset): void {
+  const original = (event as CustomEvent<{ originalEvent?: MouseEvent | KeyboardEvent }>).detail?.originalEvent
+  const keepOpen = Boolean(original?.ctrlKey || original?.metaKey || ctrlPressedForSelect)
+  ctrlPressedForSelect = false
+  if (keepOpen) {
+    event.preventDefault()
+  }
+  addSinglePreset(preset, !keepOpen)
 }
 
 function addPresetGroup(group: ScenePresetGroup): void {
@@ -233,7 +251,8 @@ function cueBadges(scene: SceneProfile): string[] {
                     v-for="preset in SCENE_PRESETS[group]"
                     :key="preset.id"
                     :disabled="isPresetAdded(preset)"
-                    @select.prevent="addSinglePreset(preset)"
+                    @pointerdown="onPresetPointerDown"
+                    @select="onSelectPreset($event, preset)"
                   >
                     <span class="min-w-0 flex-1 truncate">{{ copy.scenes.presetNames[preset.id] }}</span>
                     <CheckIcon v-if="isPresetAdded(preset)" class="size-3.5 text-primary" />
@@ -242,7 +261,7 @@ function cueBadges(scene: SceneProfile): string[] {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   :disabled="SCENE_PRESETS[group].every(isPresetAdded)"
-                  @select.prevent="addPresetGroup(group)"
+                  @select="addPresetGroup(group)"
                 >
                   <PlusIcon class="size-3.5" />
                   <span>{{ copy.scenes.addGroup }}</span>

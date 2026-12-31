@@ -69,7 +69,6 @@ export interface SettingsCopy {
     themeDark: string
     autostart: string
     autostartDescription: string
-    desktopOnly: string
     loading: string
     saving: string
     loadError: string
@@ -112,9 +111,10 @@ export interface SettingsCopy {
     openMap: string
     coordinatesTitle: string
     coordinatesDescription: string
-    clearLocation: string
     latitude: string
     longitude: string
+    latitudeShort: string
+    longitudeShort: string
     latitudePlaceholder: string
     longitudePlaceholder: string
     invalidLatitude: string
@@ -216,9 +216,8 @@ export interface SettingsCopy {
     disturbanceTitle: string
     disturbanceLevel: string
     presetDescriptions: Record<DisturbancePreset, string>
+    customDescription: string
     disturbanceLabels: Record<DisturbancePreset, string>
-    timingSummary: (startup: number | null, idle: number | null, cycle: number | null) => string
-    customTiming: string
     startupGrace: string
     idleBeforeSwitch: string
     cycleInterval: string
@@ -245,6 +244,7 @@ export interface SettingsCopy {
     leisureKeywordPlaceholder: string
     add: string
     duplicateHint: string
+    conflictHint: string
     conflictTitle: string
     conflictDescription: (items: string) => string
     importTitle: string
@@ -353,7 +353,6 @@ const zh: SettingsCopy = {
     themeDark: "深色",
     autostart: "开机启动",
     autostartDescription: "登录 Windows 时静默启动并驻留托盘。",
-    desktopOnly: "请在 Tunalo 桌面窗口中修改开机启动。",
     loading: "正在读取…",
     saving: "正在保存…",
     loadError: "无法读取开机启动设置，请重试。",
@@ -398,10 +397,11 @@ const zh: SettingsCopy = {
     estimating: "估算中…",
     openMap: "打开地图",
     coordinatesTitle: "经纬度坐标",
-    coordinatesDescription: "输入后失焦或按 Ctrl+S 自动验证并生效。",
-    clearLocation: "清空坐标",
+    coordinatesDescription: "纬度 -90° ~ 90°，经度 -180° ~ 180°",
     latitude: "纬度",
     longitude: "经度",
+    latitudeShort: "纬度",
+    longitudeShort: "经度",
     latitudePlaceholder: "-90 ~ 90",
     longitudePlaceholder: "-180 ~ 180",
     invalidLatitude: "纬度须在 -90 到 90 之间。",
@@ -514,7 +514,7 @@ const zh: SettingsCopy = {
     noMatch: "没有匹配的场景",
     clearFilter: "清除筛选",
     playlistPlaceholder: "选择播单…",
-    searchPlaylist: "输入名称筛选，回车选择…",
+    searchPlaylist: "筛选播单，回车选择…",
     noPlaylistMatch: "无匹配播单",
     noPlaylistsWarning: "未检测到包含壁纸的播单，请先前往 Wallpaper Engine 页面扫描。",
     openWallpaper: "前往扫描",
@@ -524,7 +524,7 @@ const zh: SettingsCopy = {
     namePlaceholder: "例如：冬日雨雪",
     nameRequired: "请填写场景名称。",
     cuesRequired: "请至少选择一个情境线索。",
-    situationLabel: "适用情境（同组内取或，跨组取且）",
+    situationLabel: "适用情境（同组任选命中，跨组同时满足）",
     undoAdd: (name) => `添加场景「${name}」`,
     undoEdit: (name) => `编辑场景「${name}」`,
     undoRemove: (name) => `移除场景「${name}」`,
@@ -579,6 +579,7 @@ const zh: SettingsCopy = {
       quiet: "减少切换频率，适合专注工作。",
       minimal: "仅在较长空闲后切换，最大限度保持安静。",
     },
+    customDescription: "已使用自定义的等待时间与轮换间隔。",
     disturbanceLabels: {
       eager: "积极",
       responsive: "灵敏",
@@ -586,9 +587,6 @@ const zh: SettingsCopy = {
       quiet: "安静",
       minimal: "最少打扰",
     },
-    timingSummary: (startup, idle, cycle) =>
-      `启动等待 ${startup ?? "—"} 秒 · 空闲等待 ${idle ?? "—"} 秒 · 基础轮换 ${cycle ?? "—"} 分钟`,
-    customTiming: "自定义等待时间",
     startupGrace: "启动等待",
     idleBeforeSwitch: "空闲等待",
     cycleInterval: "基础轮换间隔",
@@ -614,7 +612,8 @@ const zh: SettingsCopy = {
     leisureProcessPlaceholder: "如 steam.exe，回车添加",
     leisureKeywordPlaceholder: "如 哔哩哔哩，回车添加",
     add: "添加",
-    duplicateHint: "该规则已存在或与另一组冲突。",
+    duplicateHint: "该规则已在当前列表中。",
+    conflictHint: "该规则已在另一组中，无法重复添加。",
     conflictTitle: "存在冲突规则",
     conflictDescription: (items) => `以下规则同时出现在工作与休闲中（修正后自动保存）：${items}`,
     importTitle: "快速导入应用组",
@@ -740,7 +739,6 @@ const en: SettingsCopy = {
     themeDark: "Dark",
     autostart: "Launch at sign-in",
     autostartDescription: "Start silently in the tray when you sign in to Windows.",
-    desktopOnly: "Open the Tunalo desktop window to change startup behavior.",
     loading: "Reading…",
     saving: "Saving…",
     loadError: "Couldn't read startup settings. Please try again.",
@@ -785,10 +783,11 @@ const en: SettingsCopy = {
     estimating: "Estimating…",
     openMap: "Open map",
     coordinatesTitle: "Coordinates",
-    coordinatesDescription: "Blur an input or press Ctrl+S to validate and apply.",
-    clearLocation: "Clear",
+    coordinatesDescription: "Latitude -90° to 90°, longitude -180° to 180°",
     latitude: "Latitude",
     longitude: "Longitude",
+    latitudeShort: "Lat",
+    longitudeShort: "Lon",
     latitudePlaceholder: "-90 to 90",
     longitudePlaceholder: "-180 to 180",
     invalidLatitude: "Latitude must be between -90 and 90.",
@@ -901,7 +900,7 @@ const en: SettingsCopy = {
     noMatch: "No matching scenes",
     clearFilter: "Clear filter",
     playlistPlaceholder: "Select playlist…",
-    searchPlaylist: "Type to filter, Enter to pick…",
+    searchPlaylist: "Filter playlists…",
     noPlaylistMatch: "No matches",
     noPlaylistsWarning: "No usable playlists found. Scan Wallpaper Engine first.",
     openWallpaper: "Go to scan",
@@ -911,7 +910,7 @@ const en: SettingsCopy = {
     namePlaceholder: "e.g. Winter rain or snow",
     nameRequired: "Enter a scene name.",
     cuesRequired: "Select at least one cue.",
-    situationLabel: "Situation (OR within group, AND across groups)",
+    situationLabel: "Situation (matches any cue in a group, requires all selected groups)",
     undoAdd: (name) => `Add scene "${name}"`,
     undoEdit: (name) => `Edit scene "${name}"`,
     undoRemove: (name) => `Remove scene "${name}"`,
@@ -966,6 +965,7 @@ const en: SettingsCopy = {
       quiet: "Switches sparingly while you focus.",
       minimal: "Waits longest between changes to minimize distractions.",
     },
+    customDescription: "Using custom wait times and cycle interval.",
     disturbanceLabels: {
       eager: "Eager",
       responsive: "Responsive",
@@ -973,9 +973,6 @@ const en: SettingsCopy = {
       quiet: "Quiet",
       minimal: "Minimal",
     },
-    timingSummary: (startup, idle, cycle) =>
-      `Startup ${startup ?? "—"} s · Idle ${idle ?? "—"} s · Rotation ${cycle ?? "—"} min`,
-    customTiming: "Custom timing",
     startupGrace: "Startup wait",
     idleBeforeSwitch: "Idle wait",
     cycleInterval: "Rotation interval",
@@ -1001,7 +998,8 @@ const en: SettingsCopy = {
     leisureProcessPlaceholder: "e.g. steam.exe, Enter to add",
     leisureKeywordPlaceholder: "e.g. YouTube, Enter to add",
     add: "Add",
-    duplicateHint: "Already added or conflicts with the other group.",
+    duplicateHint: "Already in this list.",
+    conflictHint: "Already used in the other group.",
     conflictTitle: "Conflicting rules",
     conflictDescription: (items) => `Present in both work and leisure (fix to save): ${items}`,
     importTitle: "Quick-import app groups",

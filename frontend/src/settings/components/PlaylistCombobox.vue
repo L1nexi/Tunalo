@@ -95,7 +95,7 @@ function onOpenChange(nextOpen: boolean): void {
         </Button>
       </ComboboxTrigger>
     </ComboboxAnchor>
-    <ComboboxList align="end" class="min-w-52">
+    <ComboboxList align="end" class="min-w-56">
       <ComboboxInput
         v-model="searchTerm"
         :placeholder="searchPlaceholder"

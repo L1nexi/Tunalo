@@ -5,21 +5,29 @@ test("cascading preset submenu adds scene, inline editor updates, and combobox s
   const api = await mockTunaloApi(page)
   await page.goto("/?locale=zh&test=1")
 
-  // Open cascading preset menu
+  // Open cascading preset menu: single click adds & closes menu automatically
   await page.locator("#add-scene-button").click()
   await page.getByRole("menuitem", { name: "天气" }).hover()
   await page.getByRole("menuitem", { name: "雨天" }).click()
-  // Close submenu and root dropdown menu
-  await page.keyboard.press("Escape")
-  await page.keyboard.press("Escape")
+  await expect(page.getByRole("menu", { name: "添加场景" })).toBeHidden()
 
   await expect(page.getByTitle("雨天")).toBeVisible()
   await expect(page.getByText("未绑定播单（暂未保存）")).toBeVisible()
 
+  // Ctrl+Click keeps the cascading submenu open for multi-select
+  await page.locator("#add-scene-button").click()
+  await page.getByRole("menuitem", { name: "天气" }).hover()
+  await page.getByRole("menuitem", { name: "晴空" }).click({ modifiers: ["Control"] })
+  await expect(page.getByRole("menu").first()).toBeVisible()
+  await page.getByRole("menuitem", { name: "雪天" }).click()
+  await expect(page.getByRole("menu", { name: "添加场景" })).toBeHidden()
+  await expect(page.getByTitle("晴空")).toBeVisible()
+  await expect(page.getByTitle("雪天")).toBeVisible()
+
   // Bind playlist via keyboard filter + Enter
   const picker = page.getByRole("button", { name: "雨天", exact: true })
   await picker.click()
-  await page.getByPlaceholder("输入名称筛选，回车选择…").fill("LOFI")
+  await page.getByPlaceholder("筛选播单，回车选择…").fill("LOFI")
   await page.keyboard.press("Enter")
 
   await expect
@@ -90,7 +98,7 @@ test("combobox supports Tab selection and empty custom scene name shows validati
   // Rebind existing scene using Tab completion
   const picker = page.getByRole("button", { name: "日间工作", exact: true })
   await picker.click()
-  await page.getByPlaceholder("输入名称筛选，回车选择…").fill("LOFI")
+  await page.getByPlaceholder("筛选播单，回车选择…").fill("LOFI")
   await page.keyboard.press("Tab")
   await expect
     .poll(() => Object.values(api.getCommitted().scenes)[0]?.playlist)

@@ -69,6 +69,7 @@ function isPackComplete(pack: ActivityRulePack): boolean {
           :remove-label="copy.common.remove"
           :clear-label="copy.common.clear"
           :duplicate-hint="copy.activity.duplicateHint"
+          :conflict-hint="copy.activity.conflictHint"
           @change="updateField('work_processes', $event)"
         />
         <ActivityRuleInput
@@ -82,6 +83,7 @@ function isPackComplete(pack: ActivityRulePack): boolean {
           :remove-label="copy.common.remove"
           :clear-label="copy.common.clear"
           :duplicate-hint="copy.activity.duplicateHint"
+          :conflict-hint="copy.activity.conflictHint"
           @change="updateField('work_title_keywords', $event)"
         />
       </SettingsGroup>
@@ -98,6 +100,7 @@ function isPackComplete(pack: ActivityRulePack): boolean {
           :remove-label="copy.common.remove"
           :clear-label="copy.common.clear"
           :duplicate-hint="copy.activity.duplicateHint"
+          :conflict-hint="copy.activity.conflictHint"
           @change="updateField('leisure_processes', $event)"
         />
         <ActivityRuleInput
@@ -111,6 +114,7 @@ function isPackComplete(pack: ActivityRulePack): boolean {
           :remove-label="copy.common.remove"
           :clear-label="copy.common.clear"
           :duplicate-hint="copy.activity.duplicateHint"
+          :conflict-hint="copy.activity.conflictHint"
           @change="updateField('leisure_title_keywords', $event)"
         />
       </SettingsGroup>

@@ -97,10 +97,7 @@ function setTheme(value: unknown): void {
         :description="copy.general.autostartDescription"
       >
         <template #meta>
-          <p v-if="status === 'unavailable'" class="pt-0.5 text-xs text-muted-foreground/80">
-            {{ copy.general.desktopOnly }}
-          </p>
-          <p v-else-if="busy" class="pt-0.5 text-xs text-muted-foreground" role="status">
+          <p v-if="busy" class="pt-0.5 text-xs text-muted-foreground" role="status">
             {{ status === 'loading' ? copy.general.loading : copy.general.saving }}
           </p>
         </template>

@@ -81,5 +81,5 @@ onMounted(loadProfile)
     </section>
   </main>
 
-  <Toaster position="top-center" />
+  <Toaster position="bottom-right" />
 </template>

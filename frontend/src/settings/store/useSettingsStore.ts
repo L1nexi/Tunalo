@@ -234,6 +234,7 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
   }
 
   function testWeather(): void {
+    locationEstimateError.value = ""
     coordinator.testOrCommitLocation(draft, copy.value.weather.undoSet, {
       availablePlaylists: availablePlaylistNames.value,
       hasScannedPlaylists: hasScannedPlaylists.value,

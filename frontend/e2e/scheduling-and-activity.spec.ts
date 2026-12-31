@@ -13,15 +13,16 @@ test("horizontal preference cascade and disturbance timing autosave", async ({ p
   await page.getByRole("menuitem", { name: "移至新建层级" }).click()
   await expect.poll(() => api.getCommitted().matching.preference_tiers).toEqual([["weather"], ["activity"]])
 
-  // Switch disturbance preset
-  await page.getByRole("button", { name: "安静" }).click()
+  // Switch disturbance preset via Select dropdown
+  await page.locator("#disturbance-preset").click()
+  await page.getByRole("option", { name: "安静" }).click()
   await expect.poll(() => api.getCommitted().disturbance.cycle_interval_minutes).toBe(30)
 
-  // Expand custom timing and update startup wait
-  await page.getByRole("button", { name: "自定义等待时间" }).click()
+  // Edit horizontal timing row directly and verify preset switches to Custom
   await page.locator("#startup_grace_seconds").fill("45")
   await page.locator("#startup_grace_seconds").blur()
   await expect.poll(() => api.getCommitted().disturbance.startup_grace_seconds).toBe(45)
+  await expect(page.locator("#disturbance-preset")).toContainText("自定义")
 })
 
 test("preference cascade supports pointer drag-and-drop without opening dropdown menu on release", async ({ page }) => {
@@ -63,11 +64,15 @@ test("activity rules normalize .exe duplicates and block conflicting rules", asy
   await page.getByRole("button", { name: "活动识别" }).click()
   await page.locator("#work-processes").fill("CODE")
   await page.keyboard.press("Enter")
-  await expect(page.getByText("该规则已存在或与另一组冲突。")).toBeVisible()
+  await expect(page.getByText("该规则已在当前列表中。")).toBeVisible()
 
   await page.locator("#leisure-processes").fill("steam.exe")
   await page.keyboard.press("Enter")
   await expect.poll(() => api.getCommitted().activity?.leisure_processes).toEqual(["steam.exe"])
+
+  await page.locator("#work-processes").fill("STEAM")
+  await page.keyboard.press("Enter")
+  await expect(page.getByText("该规则已在另一组中，无法重复添加。")).toBeVisible()
 
   await page.getByRole("button", { name: "快速导入应用组" }).click()
   await page.getByRole("button", { name: "导入工作" }).first().click()

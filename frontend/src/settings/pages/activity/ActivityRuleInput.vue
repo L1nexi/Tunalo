@@ -17,6 +17,7 @@ const props = defineProps<{
   removeLabel: string
   clearLabel: string
   duplicateHint: string
+  conflictHint: string
 }>()
 
 const emit = defineEmits<{
@@ -24,18 +25,23 @@ const emit = defineEmits<{
 }>()
 
 const input = ref("")
-const duplicateWarning = ref(false)
+const errorKind = ref<"duplicate" | "conflict" | null>(null)
 
 function addValue(): void {
   const raw = input.value.trim()
   if (!raw) return
   const key = props.normalize(raw)
-  const existingKeys = new Set([...props.values, ...props.otherValues].map(props.normalize))
-  if (existingKeys.has(key)) {
-    duplicateWarning.value = true
+  const sameGroupKeys = new Set(props.values.map(props.normalize))
+  if (sameGroupKeys.has(key)) {
+    errorKind.value = "duplicate"
     return
   }
-  duplicateWarning.value = false
+  const otherGroupKeys = new Set(props.otherValues.map(props.normalize))
+  if (otherGroupKeys.has(key)) {
+    errorKind.value = "conflict"
+    return
+  }
+  errorKind.value = null
   emit("change", [...props.values, raw])
   input.value = ""
 }
@@ -81,7 +87,8 @@ function clearAll(): void {
         v-model="input"
         class="text-sm"
         :placeholder="placeholder"
-        @input="duplicateWarning = false"
+        :aria-invalid="errorKind !== null || undefined"
+        @input="errorKind = null"
         @keydown.enter="(event: KeyboardEvent) => { if (!event.isComposing) { event.preventDefault(); addValue() } }"
       />
       <InputGroupAddon align="inline-end">
@@ -97,8 +104,12 @@ function clearAll(): void {
       </InputGroupAddon>
     </InputGroup>
 
-    <p v-if="duplicateWarning" class="text-[11px] text-warning" role="status">
-      {{ duplicateHint }}
+    <p
+      v-if="errorKind"
+      :class="errorKind === 'conflict' ? 'text-[11px] text-destructive' : 'text-[11px] text-warning'"
+      role="status"
+    >
+      {{ errorKind === "conflict" ? conflictHint : duplicateHint }}
     </p>
 
     <div v-if="values.length > 0" class="flex flex-wrap gap-1.5 pt-0.5">

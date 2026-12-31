@@ -10,7 +10,7 @@ import {
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 import SettingsGroup from "../components/SettingsGroup.vue"
@@ -70,6 +70,9 @@ function syncAndCommit(): void {
     draft.weather.location.latitude !== nextLat || draft.weather.location.longitude !== nextLon
   draft.weather.location.latitude = nextLat
   draft.weather.location.longitude = nextLon
+  if (changed) {
+    locationEstimateError.value = ""
+  }
   if (!changed && weatherState.value.status !== "rejected" && weatherState.value.status !== "unreachable") {
     return
   }
@@ -82,12 +85,6 @@ function syncAndCommit(): void {
 
 const unregisterFlush = registerFlush(syncAndCommit)
 onBeforeUnmount(unregisterFlush)
-
-function onClear(): void {
-  latText.value = ""
-  lonText.value = ""
-  clearWeatherLocation()
-}
 </script>
 
 <template>
@@ -139,51 +136,48 @@ function onClear(): void {
         :description="copy.weather.coordinatesDescription"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <div class="flex flex-col gap-1">
-            <label for="weather-latitude" class="sr-only">{{ copy.weather.latitude }}</label>
-            <Input
+          <InputGroup class="h-8 w-36">
+            <InputGroupAddon class="text-xs text-muted-foreground">
+              {{ copy.weather.latitudeShort }}
+            </InputGroupAddon>
+            <InputGroupInput
               id="weather-latitude"
               v-model="latText"
               type="number"
               min="-90"
               max="90"
               step="0.0001"
-              class="no-spinner h-8 w-32 text-sm tabular-nums"
-              :placeholder="`${copy.weather.latitude} (${copy.weather.latitudePlaceholder})`"
+              class="no-spinner text-right text-sm tabular-nums"
+              :aria-label="copy.weather.latitude"
+              :placeholder="copy.weather.latitudePlaceholder"
               :aria-invalid="latOutOfRange || (partial && latValue === null) || weatherState.status === 'rejected' || undefined"
               @blur="syncAndCommit"
               @keydown.enter.prevent="syncAndCommit"
             />
-          </div>
-          <div class="flex flex-col gap-1">
-            <label for="weather-longitude" class="sr-only">{{ copy.weather.longitude }}</label>
-            <Input
+          </InputGroup>
+
+          <InputGroup class="h-8 w-36">
+            <InputGroupAddon class="text-xs text-muted-foreground">
+              {{ copy.weather.longitudeShort }}
+            </InputGroupAddon>
+            <InputGroupInput
               id="weather-longitude"
               v-model="lonText"
               type="number"
               min="-180"
               max="180"
               step="0.0001"
-              class="no-spinner h-8 w-32 text-sm tabular-nums"
-              :placeholder="`${copy.weather.longitude} (${copy.weather.longitudePlaceholder})`"
+              class="no-spinner text-right text-sm tabular-nums"
+              :aria-label="copy.weather.longitude"
+              :placeholder="copy.weather.longitudePlaceholder"
               :aria-invalid="lonOutOfRange || (partial && lonValue === null) || weatherState.status === 'rejected' || undefined"
               @blur="syncAndCommit"
               @keydown.enter.prevent="syncAndCommit"
             />
-          </div>
-          <Button
-            v-if="!empty"
-            type="button"
-            variant="ghost"
-            size="sm"
-            @click="onClear"
-          >
-            {{ copy.weather.clearLocation }}
-          </Button>
+          </InputGroup>
         </div>
       </SettingsRow>
 
-      <!-- Inline validation / connection status row (always local to this card) -->
       <div class="flex flex-col gap-2 px-4 py-3 text-xs" role="status">
         <p v-if="locationEstimateError" class="flex items-center gap-2 text-destructive">
           <CircleXIcon class="size-4 shrink-0" />

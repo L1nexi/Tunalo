@@ -27,8 +27,10 @@ test("weather coordinates validate on blur and support unreachable fallback", as
   await expect(page.getByText("坐标已保存（暂未验证天气连接）")).toBeVisible()
   await expect(page.getByText("天气连接正常")).toBeHidden()
 
-  // Clearing coordinates saves location: null immediately; Ctrl+Z restores unverified coordinates cleanly while offline
-  await page.getByRole("button", { name: "清空坐标" }).click()
+  // Clearing both coordinate inputs saves location: null; Ctrl+Z restores unverified coordinates cleanly while offline
+  await page.locator("#weather-latitude").fill("")
+  await page.locator("#weather-longitude").fill("")
+  await page.locator("#weather-longitude").blur()
   await expect.poll(() => api.getCommitted().weather.location).toBeNull()
 
   await page.locator("#settings-page-heading").click()

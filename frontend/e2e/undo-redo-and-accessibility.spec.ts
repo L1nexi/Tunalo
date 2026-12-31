@@ -57,16 +57,16 @@ test("unbound scene does not block unrelated saves, Ctrl+S flushes evergreen sha
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("tunalo:native-close-request")))
   await expect(page.getByText("放弃未保存的改动？")).toBeHidden()
 
-  // Stage an unbound preset scene
+  // Stage an unbound preset scene (single click auto-closes menu)
   await page.locator("#add-scene-button").click()
   await page.getByRole("menuitem", { name: "天气" }).hover()
   await page.getByRole("menuitem", { name: "雨天" }).click()
-  await page.keyboard.press("Escape")
-  await page.keyboard.press("Escape")
+  await expect(page.getByRole("menu", { name: "添加场景" })).toBeHidden()
 
   // Discrete valid change on another page still commits immediately
   await page.getByRole("button", { name: "调度风格" }).click()
-  await page.getByRole("button", { name: "安静" }).click()
+  await page.locator("#disturbance-preset").click()
+  await page.getByRole("option", { name: "安静" }).click()
   await expect.poll(() => api.getCommitted().disturbance.cycle_interval_minutes).toBe(30)
 
   // Dirty unbound scene triggers close confirmation
