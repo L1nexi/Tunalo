@@ -1,5 +1,5 @@
 import type { Cue, Dimension, Locale, SceneSituation, WeatherType } from "@/api/profile"
-import type { ScenePresetId } from "../model"
+import type { ActivityRulePack, ScenePresetId } from "../model"
 import { SCENE_DIMENSIONS } from "../model"
 
 export interface SettingsCopy {
@@ -241,7 +241,7 @@ export interface SettingsCopy {
     importLeisure: string
     alreadyImported: string
     imported: (added: number, skipped: number) => string
-    packLabels: { development: string; office: string; social: string; multimedia: string }
+    packLabels: Record<ActivityRulePack["id"], string>
     rulesHelpTitle: string
     rulesInfoHint: string
     undoUpdate: string
@@ -586,7 +586,14 @@ const zh: SettingsCopy = {
     importLeisure: "导入休闲",
     alreadyImported: "已导入",
     imported: (added, skipped) => (skipped > 0 ? `新增 ${added} 条规则，跳过 ${skipped} 条` : `新增 ${added} 条规则`),
-    packLabels: { development: "开发工具", office: "办公工具", social: "社交沟通", multimedia: "多媒体" },
+    packLabels: {
+      development: "开发工具",
+      agent: "AI 与 Agent",
+      office: "办公工具",
+      social: "社交沟通",
+      multimedia: "多媒体",
+      gaming: "游戏平台",
+    },
     rulesHelpTitle: "匹配规则说明",
     rulesInfoHint: "窗口标题关键词优先于进程名；进程名忽略大小写与 .exe 后缀，窗口标题包含关键词即匹配。",
     undoUpdate: "修改活动识别规则",
@@ -947,7 +954,14 @@ const en: SettingsCopy = {
     importLeisure: "Add to leisure",
     alreadyImported: "Imported",
     imported: (added, skipped) => (skipped > 0 ? `Added ${added}, skipped ${skipped}` : `Added ${added} ${added === 1 ? "rule" : "rules"}`),
-    packLabels: { development: "Developer tools", office: "Office tools", social: "Social", multimedia: "Multimedia" },
+    packLabels: {
+      development: "Developer tools",
+      agent: "AI & Agents",
+      office: "Office tools",
+      social: "Social",
+      multimedia: "Multimedia",
+      gaming: "Gaming",
+    },
     rulesHelpTitle: "How matching works",
     rulesInfoHint: "Window title keywords take precedence over process names. Processes ignore case and .exe; titles use substring matching.",
     undoUpdate: "Update activity rules",

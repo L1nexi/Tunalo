@@ -9,7 +9,7 @@ interface AppRules {
 }
 
 export interface ActivityRulePack {
-  id: "development" | "office" | "social" | "multimedia"
+  id: "development" | "agent" | "office" | "social" | "multimedia" | "gaming"
   apps: AppRules[]
 }
 
@@ -17,14 +17,28 @@ export const ACTIVITY_RULE_PACKS: ActivityRulePack[] = [
   {
     id: "development",
     apps: [
-      { name: "VS Code", processes: ["code"], titleKeywords: ["Visual Studio Code"] },
-      { name: "Cursor", processes: ["cursor"] },
-      { name: "Windsurf", processes: ["windsurf"] },
+      { name: "VS Code", processes: ["code"] },
       { name: "Visual Studio", processes: ["devenv"] },
+      { name: "Zed", processes: ["zed"] },
       { name: "IntelliJ IDEA", processes: ["idea64"] },
       { name: "PyCharm", processes: ["pycharm64"] },
       { name: "WebStorm", processes: ["webstorm64"] },
+      { name: "GoLand", processes: ["goland64"] },
+      { name: "Rider", processes: ["rider64"] },
       { name: "Android Studio", processes: ["studio64"] },
+    ],
+  },
+  {
+    id: "agent",
+    apps: [
+      { name: "Antigravity", processes: ["antigravity"] },
+      { name: "Claude", processes: ["claude"] },
+      { name: "Codex / ChatGPT", processes: ["chatgpt"] },
+      { name: "Cursor", processes: ["cursor"] },
+      { name: "Windsurf", processes: ["windsurf"] },
+      { name: "OpenCode", processes: ["opencode"] },
+      { name: "Trae", processes: ["trae"] },
+      { name: "Kiro", processes: ["kiro"] },
     ],
   },
   {
@@ -36,8 +50,15 @@ export const ACTIVITY_RULE_PACKS: ActivityRulePack[] = [
       { name: "OneNote", processes: ["onenote"] },
       { name: "WPS", processes: ["wps", "et", "wpp"] },
       { name: "Obsidian", processes: ["obsidian"] },
-      { name: "Notion", processes: ["notion"], titleKeywords: ["Notion"] },
+      { name: "Notion", processes: ["notion"] },
       { name: "腾讯文档", nameEn: "Tencent Docs", processes: [], titleKeywords: ["腾讯文档"] },
+      { name: "飞书", nameEn: "Feishu / Lark", processes: ["feishu", "lark"] },
+      { name: "钉钉", nameEn: "DingTalk", processes: ["dingtalk"] },
+      { name: "企业微信", nameEn: "WeCom", processes: ["wxwork"] },
+      { name: "腾讯会议", nameEn: "Tencent Meeting", processes: ["wemeetapp"] },
+      { name: "Zoom", processes: ["zoom"] },
+      { name: "Slack", processes: ["slack"] },
+      { name: "Teams", processes: ["ms-teams", "teams"] },
     ],
   },
   {
@@ -47,8 +68,6 @@ export const ACTIVITY_RULE_PACKS: ActivityRulePack[] = [
       { name: "QQ", processes: ["qq"] },
       { name: "Telegram", processes: ["telegram"] },
       { name: "Discord", processes: ["discord"] },
-      { name: "Slack", processes: ["slack"] },
-      { name: "Teams", processes: ["ms-teams", "teams"] },
     ],
   },
   {
@@ -62,6 +81,20 @@ export const ACTIVITY_RULE_PACKS: ActivityRulePack[] = [
       { name: "QQ 音乐", nameEn: "QQ Music", processes: ["qqmusic"] },
       { name: "YouTube", processes: [], titleKeywords: ["YouTube"] },
       { name: "哔哩哔哩", nameEn: "bilibili", processes: [], titleKeywords: ["哔哩哔哩", "bilibili"] },
+    ],
+  },
+  {
+    id: "gaming",
+    apps: [
+      { name: "Steam", processes: ["steam", "steamwebhelper"] },
+      { name: "Epic Games", processes: ["epicgameslauncher"] },
+      { name: "WeGame", processes: ["wegame"] },
+      { name: "Battle.net", processes: ["battle.net"] },
+      { name: "EA App", processes: ["eadesktop"] },
+      { name: "Ubisoft Connect", processes: ["upc"] },
+      { name: "GOG Galaxy", processes: ["galaxyclient"] },
+      { name: "Xbox", processes: ["xboxpcapp", "xboxapp"] },
+      { name: "米哈游启动器", nameEn: "HoYoPlay", processes: ["hoyoplay"] },
     ],
   },
 ]

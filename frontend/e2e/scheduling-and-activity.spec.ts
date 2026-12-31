@@ -75,6 +75,13 @@ test("activity rules normalize .exe duplicates and block conflicting rules", asy
   await expect(page.getByText("该规则已在另一组中，无法重复添加。")).toBeVisible()
 
   await page.getByRole("button", { name: "快速导入应用组" }).click()
+  await expect(page.getByText("AI 与 Agent", { exact: true })).toBeVisible()
+  await expect(page.getByText("游戏平台", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "导入工作" }).first().click()
   await expect.poll(() => (api.getCommitted().activity?.work_processes.length ?? 0)).toBeGreaterThan(1)
+  await page.getByRole("button", { name: "导入工作" }).first().click()
+  await expect
+    .poll(() => api.getCommitted().activity?.work_processes)
+    .toEqual(expect.arrayContaining(["chatgpt", "antigravity"]))
+  expect(api.getCommitted().activity?.work_title_keywords).toEqual([])
 })

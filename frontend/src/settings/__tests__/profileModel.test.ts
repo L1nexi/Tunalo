@@ -11,6 +11,8 @@ import {
   isLocationPartial,
   isValidLatitude,
   isValidLongitude,
+  normalizeProcess,
+  normalizeTitle,
   scaleEvergreenTo100,
   ACTIVITY_RULE_PACKS,
 } from "../model"
@@ -99,5 +101,49 @@ describe("profile model (relaxed v5)", () => {
     )
     expect(imported.added).toBe(before)
     expect(countMissingPackRules(imported.activity, devPack)).toBe(0)
+  })
+
+  it("keeps activity rule packs non-overlapping and free of process-backed title keywords", () => {
+    expect(ACTIVITY_RULE_PACKS.map((p) => p.id)).toEqual([
+      "development",
+      "agent",
+      "office",
+      "social",
+      "multimedia",
+      "gaming",
+    ])
+
+    const seenProcesses = new Set<string>()
+    const seenTitles = new Set<string>()
+    for (const pack of ACTIVITY_RULE_PACKS) {
+      for (const app of pack.apps) {
+        if (app.processes.length > 0) {
+          expect(app.titleKeywords ?? [], `${pack.id}/${app.name}`).toEqual([])
+        }
+        for (const proc of app.processes) {
+          const key = normalizeProcess(proc)
+          expect(seenProcesses.has(key), `duplicate process: ${key}`).toBe(false)
+          seenProcesses.add(key)
+        }
+        for (const title of app.titleKeywords ?? []) {
+          const key = normalizeTitle(title)
+          expect(seenTitles.has(key), `duplicate title: ${key}`).toBe(false)
+          seenTitles.add(key)
+        }
+      }
+    }
+
+    const agentPack = ACTIVITY_RULE_PACKS.find((p) => p.id === "agent")!
+    const agentProcesses = agentPack.apps.flatMap((app) => app.processes)
+    expect(agentProcesses).toContain("chatgpt")
+    expect(agentProcesses).toContain("antigravity")
+
+    const officePack = ACTIVITY_RULE_PACKS.find((p) => p.id === "office")!
+    const officeProcesses = officePack.apps.flatMap((app) => app.processes)
+    expect(officeProcesses).toEqual(expect.arrayContaining(["feishu", "wemeetapp", "slack"]))
+
+    const gamingPack = ACTIVITY_RULE_PACKS.find((p) => p.id === "gaming")!
+    const gamingProcesses = gamingPack.apps.flatMap((app) => app.processes)
+    expect(gamingProcesses).toEqual(expect.arrayContaining(["steam", "steamwebhelper"]))
   })
 })
