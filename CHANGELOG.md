@@ -9,13 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
 ### Changed
 
-- **现代桌面设置界面与即时保存（Catppuccin Latte / Mocha）**：整体重写设置前端，采用微冷紫石板灰的 Catppuccin 明暗双主题、紧凑分组侧栏、居中水平分组设置行与统一细描边控件；移除日常设置中的「查看配置草稿」页面与底部常驻「保存并应用」栏，常规改动即时生效，坐标与等待时间失焦或按 `Ctrl+S` 验证生效，并支持输入框外 `Ctrl+Z` / `Ctrl+Shift+Z`（`Ctrl+Y`）30 步撤销与重做。
-- **非阻塞首次启动与聚光灯引导**：放宽 Profile v5 校验允许空场景／空常驻与空天气坐标，并移除无用的 `weather.location.name` 字段（旧 `profile.json` 若含该字段需删除）；首次启动自动探测 `wallpaper64.exe` 成功即直接入驻托盘并打开带 3 步可跳过聚光灯的设置窗口，仅在探测失败时停在最小路径选择界面。
-- **场景级联菜单、行内编辑与水平偏好流**：「添加场景」改为悬停级联子菜单与行内原地展开编辑，取消常驻复选框并升级播单选择器为打字 + `Enter`/`Tab` 极速补全；常驻页新增分段占比条与一键「缩放到 100%」；情境偏好改为从左到右水平级联槽位并支持拖拽与点击菜单调整。
+- **现代桌面设置界面与即时保存（Catppuccin Latte / Mocha）**：整体重写设置前端，采用微冷紫石板灰的 Catppuccin 明暗双主题、紧凑分组侧栏、居中水平分组设置行与统一细描边控件；移除日常设置中的「查看配置草稿」页面与底部常驻「保存并应用」栏，常规改动即时生效，坐标与等待时间失焦或按 `Ctrl+S` 验证生效，支持输入框外 `Ctrl+Z` / `Ctrl+Shift+Z`（`Ctrl+Y`）30 步撤销与重做，并清理各页面重复状态提示与冗余 Toast。
+- **非阻塞首次启动与聚光灯引导（破坏性变更）**：放宽 Profile v5 校验允许空场景／空常驻与空天气坐标，并移除无用的 `weather.location.name` 字段（旧 `profile.json` 若含该字段需删除）；首次启动自动探测 `wallpaper64.exe` 成功即直接入驻托盘并打开带 3 步可跳过聚光灯的设置窗口，仅在探测失败时停在最小路径选择界面。
+- **场景级联菜单、水平行内编辑与偏好流**：「添加场景」改为悬停级联子菜单（单点收起、按住 `Ctrl` 连续多选）与 4 行水平原地编辑并附实时条件预览，取消常驻复选框并升级播单选择器为打字 + `Enter`/`Tab` 补全；常驻页新增分段占比条与一键「缩放到 100%」；情境偏好改为从左到右水平级联槽位并支持拖拽与点击菜单调整；防打扰移除总预设行，改为 3 行带常用建议值的直接输入。
+- **连接设置与活动识别优化**：移除 IP 估算经纬度（`/api/location-estimates`）与「打开地图」外链，改为 `ⓘ` 用途说明；拆分 `POST /api/wallpaper-engine/detections` 与 `POST /api/wallpaper-engine/playlist-scans`，显式区分「验证」与「从 Steam 检测」；活动识别改为单列水平布局，重构应用组快速导入为 6 组（开发工具、AI 与 Agent、办公工具、社交沟通、多媒体、游戏平台）并移除带进程名应用的冗余窗口标题关键词。
 - **领域术语统一**：全站中英文文案对齐 `CONTEXT.md`（`leisure` 统一为「休闲」，统一使用「时段」「播单」「情境」「线索」）。
-- **连接与调度界面进一步精简**：移除 IP 估算经纬度（`/api/location-estimates`）与「打开地图」外链，改为 `ⓘ` 提示用途；拆分 `POST /api/wallpaper-engine/detections` 与 `POST /api/wallpaper-engine/playlist-scans`，显式区分「验证」与「从 Steam 检测」；`Wallpaper Engine`、场景行内编辑与 `活动识别` 页面改为水平布局并附实时自然语言预览；移除「防打扰程度」总预设行，改为 3 行带常用建议值的直接输入；清理各设置页重复状态提示与冗余 Toast。
 
 ## [0.15.1] - 2026-12-28
 
@@ -611,7 +613,8 @@ Profile 配置与统一设置工作区。
 
 ---
 
-[Unreleased]: https://github.com/L1nexi/Tunalo/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/L1nexi/Tunalo/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/L1nexi/Tunalo/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/L1nexi/Tunalo/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/L1nexi/Tunalo/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/L1nexi/Tunalo/compare/v0.13.1...v0.14.0
