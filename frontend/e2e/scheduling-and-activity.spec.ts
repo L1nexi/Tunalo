@@ -13,16 +13,14 @@ test("horizontal preference cascade and disturbance timing autosave", async ({ p
   await page.getByRole("menuitem", { name: "移至新建层级" }).click()
   await expect.poll(() => api.getCommitted().matching.preference_tiers).toEqual([["weather"], ["activity"]])
 
-  // Switch disturbance preset via Select dropdown
-  await page.locator("#disturbance-preset").click()
-  await page.getByRole("option", { name: "安静" }).click()
-  await expect.poll(() => api.getCommitted().disturbance.cycle_interval_minutes).toBe(30)
+  // Pick a quick suggestion for cycle interval and type a custom startup wait
+  await page.getByRole("button", { name: "选择基础轮换间隔常用值" }).click()
+  await page.getByRole("menuitem", { name: "60 分钟（1 小时）" }).click()
+  await expect.poll(() => api.getCommitted().disturbance.cycle_interval_minutes).toBe(60)
 
-  // Edit horizontal timing row directly and verify preset switches to Custom
   await page.locator("#startup_grace_seconds").fill("45")
   await page.locator("#startup_grace_seconds").blur()
   await expect.poll(() => api.getCommitted().disturbance.startup_grace_seconds).toBe(45)
-  await expect(page.locator("#disturbance-preset")).toContainText("自定义")
 })
 
 test("preference cascade supports pointer drag-and-drop without opening dropdown menu on release", async ({ page }) => {
@@ -62,6 +60,8 @@ test("activity rules normalize .exe duplicates and block conflicting rules", asy
   await page.goto("/?locale=zh&test=1")
 
   await page.getByRole("button", { name: "活动识别" }).click()
+  await page.getByRole("button", { name: "匹配规则说明" }).hover()
+  await expect(page.getByRole("tooltip")).toContainText("窗口标题关键词优先于进程名")
   await page.locator("#work-processes").fill("CODE")
   await page.keyboard.press("Enter")
   await expect(page.getByText("该规则已在当前列表中。")).toBeVisible()

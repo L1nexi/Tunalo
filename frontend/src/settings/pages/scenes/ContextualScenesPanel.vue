@@ -8,7 +8,6 @@ import {
   TriangleAlertIcon,
 } from "@lucide/vue"
 import { computed, nextTick, ref } from "vue"
-import { toast } from "vue-sonner"
 
 import type { SceneProfile } from "@/api/profile"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -96,7 +95,6 @@ function addSinglePreset(preset: ScenePreset, focusNewRow: boolean): void {
     [id]: copyScene({ name, situation: preset.situation, playlist: "" }),
   }
   commitChange(copy.value.scenes.undoAdd(name))
-  toast(copy.value.scenes.presetAdded(name))
   if (focusNewRow) {
     void nextTick(() => document.getElementById(`scene-playlist-${id}`)?.focus())
   }
@@ -130,8 +128,7 @@ function addPresetGroup(group: ScenePresetGroup): void {
     ]),
   )
   draft.scenes = { ...draft.scenes, ...additions }
-  commitChange(copy.value.scenes.presetGroupAdded(missing.length))
-  toast(copy.value.scenes.presetGroupAdded(missing.length))
+  commitChange(copy.value.scenes.undoAddGroup(missing.length))
 }
 
 function openCustomCreator(): void {

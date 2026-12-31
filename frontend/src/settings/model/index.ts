@@ -15,13 +15,12 @@ export { copyActivity, normalizeProcess, normalizeTitle, activityConflicts } fro
 export type { ActivityField } from "./activity"
 export { normalizePreferenceTiers, hasValidPreferences } from "./preferences"
 export {
-  DISTURBANCE_PRESETS,
+  DEFAULT_DISTURBANCE,
+  DISTURBANCE_SUGGESTIONS,
   parseNumberInput,
   hasValidTiming,
   isNonNegativeInteger,
-  detectDisturbancePreset,
 } from "./timing"
-export type { DisturbancePreset } from "./timing"
 export {
   copyScene,
   copyScenes,

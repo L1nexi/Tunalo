@@ -1,5 +1,5 @@
 import type { Cue, Dimension, Locale, SceneSituation, WeatherType } from "@/api/profile"
-import type { DisturbancePreset, ScenePresetId } from "../model"
+import type { ScenePresetId } from "../model"
 import { SCENE_DIMENSIONS } from "../model"
 
 export interface SettingsCopy {
@@ -17,7 +17,6 @@ export interface SettingsCopy {
     closeMenu: string
   }
   status: {
-    saved: string
     saving: string
     undo: string
     redo: string
@@ -61,9 +60,7 @@ export interface SettingsCopy {
     description: string
     groupTitle: string
     language: string
-    languageDescription: string
     appearance: string
-    appearanceDescription: string
     themeAuto: string
     themeLight: string
     themeDark: string
@@ -80,12 +77,12 @@ export interface SettingsCopy {
     description: string
     executableGroup: string
     pathLabel: string
-    pathDescription: string
     pathPlaceholder: string
     chooseFile: string
-    scan: string
+    validate: string
     detect: string
-    scanning: string
+    verifiedStatus: (kind: "validated" | "detected") => string
+    refreshedToast: string
     staleHint: string
     playlistsGroup: string
     foundSummary: (usable: number, total: number) => string
@@ -103,14 +100,10 @@ export interface SettingsCopy {
     title: string
     description: string
     cardTitle: string
+    infoHint: string
+    infoAria: string
     testAria: string
-    estimateTitle: string
-    estimateDescription: string
-    estimate: string
-    estimating: string
-    openMap: string
     coordinatesTitle: string
-    coordinatesDescription: string
     latitude: string
     longitude: string
     latitudeShort: string
@@ -120,16 +113,12 @@ export interface SettingsCopy {
     invalidLatitude: string
     invalidLongitude: string
     partialHint: string
-    emptyHint: string
     validating: string
     connected: string
     connectedWithWeather: (weather: string) => string
     connectedUnknownWeather: string
     verifiedAt: (date: string) => string
-    detected: (city: string | null) => string
-    detectionFailed: (detail: string) => string
     saveAnyway: string
-    configuredHint: string
     savedUnverified: string
     attribution: string
     undoSet: string
@@ -150,8 +139,8 @@ export interface SettingsCopy {
     presetGroups: Record<Dimension | "time_activity", string>
     presetNames: Record<ScenePresetId, string>
     cueLabels: Record<Cue, string>
-    presetAdded: (name: string) => string
-    presetGroupAdded: (count: number) => string
+    undoAddGroup: (count: number) => string
+    matchAllGroupsHint: (count: number) => string
     emptyTitle: string
     emptyDescription: string
     noMatch: string
@@ -167,7 +156,6 @@ export interface SettingsCopy {
     namePlaceholder: string
     nameRequired: string
     cuesRequired: string
-    situationLabel: string
     undoAdd: (name: string) => string
     undoEdit: (name: string) => string
     undoRemove: (name: string) => string
@@ -175,13 +163,12 @@ export interface SettingsCopy {
     evergreen: {
       description: string
       add: string
-      summary: (total: number, remaining: number) => string
+      summary: (total: number) => string
       remainingLabel: (remaining: number) => string
-      exceeds: (total: number) => string
+      exceeds: string
       scaleTo100: string
       fullNotice: string
       emptyTitle: string
-      emptyDescription: string
       playlistHeader: string
       shareHeader: string
       bindingRequired: string
@@ -214,16 +201,18 @@ export interface SettingsCopy {
     dimensionLabels: Record<Dimension, string>
     undoPreferences: string
     disturbanceTitle: string
-    disturbanceLevel: string
-    presetDescriptions: Record<DisturbancePreset, string>
-    customDescription: string
-    disturbanceLabels: Record<DisturbancePreset, string>
     startupGrace: string
     idleBeforeSwitch: string
     cycleInterval: string
     seconds: string
     minutes: string
     nonNegative: string
+    suggestionsAria: (label: string) => string
+    timingOptionLabel: {
+      startupGrace: (value: number) => string
+      idleBeforeSwitch: (value: number) => string
+      cycleInterval: (value: number) => string
+    }
     timingHints: {
       startupGrace: string
       idleBeforeSwitch: string
@@ -254,8 +243,7 @@ export interface SettingsCopy {
     imported: (added: number, skipped: number) => string
     packLabels: { development: string; office: string; social: string; multimedia: string }
     rulesHelpTitle: string
-    recognitionHelp: string
-    matchingHelp: string
+    rulesInfoHint: string
     undoUpdate: string
   }
   errors: {
@@ -288,7 +276,6 @@ const zh: SettingsCopy = {
     closeMenu: "关闭导航菜单",
   },
   status: {
-    saved: "已保存",
     saving: "保存中…",
     undo: "撤销",
     redo: "重做",
@@ -345,9 +332,7 @@ const zh: SettingsCopy = {
     description: "语言、外观与系统启动选项。",
     groupTitle: "偏好",
     language: "语言",
-    languageDescription: "设置界面与托盘菜单的显示语言。",
     appearance: "外观",
-    appearanceDescription: "使用 Catppuccin 浅色与深色主题。",
     themeAuto: "跟随系统",
     themeLight: "浅色",
     themeDark: "深色",
@@ -364,18 +349,18 @@ const zh: SettingsCopy = {
     description: "指定可执行文件位置并扫描可用播单。",
     executableGroup: "可执行文件",
     pathLabel: "安装路径",
-    pathDescription: "留空可自动检测 Steam 库中的 wallpaper64.exe。",
-    pathPlaceholder: "自动检测，或选择 wallpaper64.exe",
+    pathPlaceholder: "选择或输入 wallpaper64.exe 路径",
     chooseFile: "选择文件",
-    scan: "扫描",
-    detect: "自动检测",
-    scanning: "扫描中…",
-    staleHint: "路径已变更，点击扫描以应用并刷新播单。",
+    validate: "验证",
+    detect: "从 Steam 检测",
+    verifiedStatus: (kind) => (kind === "detected" ? "已从 Steam 检测到路径" : "路径有效"),
+    refreshedToast: "已刷新播单列表",
+    staleHint: "路径已变更，点击验证以应用并刷新播单。",
     playlistsGroup: "播单列表",
     foundSummary: (usable, total) =>
       usable === total
-        ? `共 ${total} 个可用播单`
-        : `共 ${total} 个播单，${usable} 个可用（无壁纸的播单不可绑定）`,
+        ? `共发现 ${total} 个可用播单`
+        : `共发现 ${total} 个播单，${usable} 个可用（无壁纸的播单不可绑定）`,
     playlistColumn: "播单名称",
     countColumn: "壁纸数",
     itemCount: (n) => `${n} 张`,
@@ -390,14 +375,10 @@ const zh: SettingsCopy = {
     title: "天气与地点",
     description: "启用实时天气与本地日出日落时段感知。",
     cardTitle: "地点与连接",
+    infoHint: "Tunalo 使用经纬度感知你周围的环境变化，让壁纸切换更贴合当下。",
+    infoAria: "经纬度用途说明",
     testAria: "测试天气连接",
-    estimateTitle: "估算位置",
-    estimateDescription: "按公网 IP 获取城市级坐标，也可在地图上查找后手动填入。",
-    estimate: "估算经纬度",
-    estimating: "估算中…",
-    openMap: "打开地图",
     coordinatesTitle: "经纬度坐标",
-    coordinatesDescription: "纬度 -90° ~ 90°，经度 -180° ~ 180°",
     latitude: "纬度",
     longitude: "经度",
     latitudeShort: "纬度",
@@ -407,16 +388,12 @@ const zh: SettingsCopy = {
     invalidLatitude: "纬度须在 -90 到 90 之间。",
     invalidLongitude: "经度须在 -180 到 180 之间。",
     partialHint: "请同时填写纬度与经度，或全部清空。",
-    emptyHint: "尚未设置坐标。推荐填写以启用天气与本地日出日落感知。",
     validating: "正在测试连接…",
     connected: "天气连接正常",
     connectedWithWeather: (weather) => `天气连接正常 · 当前天气：${weather}`,
     connectedUnknownWeather: "天气连接正常 · 暂未识别当前天气",
     verifiedAt: (date) => `验证于 ${date}`,
-    detected: (city) => (city ? `已填入 ${city} 预估坐标，正在验证…` : "已填入预估坐标，正在验证…"),
-    detectionFailed: (detail) => `定位失败：${detail}`,
     saveAnyway: "仍先保存坐标",
-    configuredHint: "已保存坐标，点击右上角可随时测试天气连接。",
     savedUnverified: "坐标已保存（暂未验证天气连接），可随时点击右上角重新测试。",
     attribution: "天气数据来自 Open-Meteo",
     undoSet: "更新天气坐标",
@@ -507,24 +484,23 @@ const zh: SettingsCopy = {
       rain: "雨",
       snow: "雪",
     },
-    presetAdded: (name) => `已添加「${name}」，请选择播单`,
-    presetGroupAdded: (count) => `已添加 ${count} 个场景`,
+    undoAddGroup: (count) => `添加 ${count} 个场景`,
+    matchAllGroupsHint: (count) => `已选 ${count} 组条件，需同时满足`,
     emptyTitle: "还没有情境场景",
     emptyDescription: "从预设菜单快速添加季节、时段、天气或活动场景，也可以创建自定义场景。",
     noMatch: "没有匹配的场景",
     clearFilter: "清除筛选",
     playlistPlaceholder: "选择播单…",
-    searchPlaylist: "筛选播单，回车选择…",
+    searchPlaylist: "搜索播单",
     noPlaylistMatch: "无匹配播单",
     noPlaylistsWarning: "未检测到包含壁纸的播单，请先前往 Wallpaper Engine 页面扫描。",
     openWallpaper: "前往扫描",
-    unboundHint: "未绑定播单（暂未保存）",
+    unboundHint: "未绑定播单",
     unavailableHint: "播单已不在扫描结果中",
     nameLabel: "场景名称",
     namePlaceholder: "例如：冬日雨雪",
     nameRequired: "请填写场景名称。",
     cuesRequired: "请至少选择一个情境线索。",
-    situationLabel: "适用情境（同组任选命中，跨组同时满足）",
     undoAdd: (name) => `添加场景「${name}」`,
     undoEdit: (name) => `编辑场景「${name}」`,
     undoRemove: (name) => `移除场景「${name}」`,
@@ -532,16 +508,15 @@ const zh: SettingsCopy = {
     evergreen: {
       description: "常驻播单不受天气、时段、季节或活动影响，始终按固定占比参与调度。",
       add: "添加常驻播单",
-      summary: (total, remaining) => `常驻共占 ${total}%，其余 ${remaining}% 归情境调度`,
-      remainingLabel: (remaining) => `情境 ${remaining}%`,
-      exceeds: (total) => `常驻总占比为 ${total}%，超过 100%（修正后自动保存）。`,
+      summary: (total) => `常驻共占 ${total}%`,
+      remainingLabel: (remaining) => `情境调度 ${remaining}%`,
+      exceeds: "总占比不能超过 100%",
       scaleTo100: "缩放到 100%",
-      fullNotice: "常驻共占 100%，已配置的情境场景当前不会参与分配。",
+      fullNotice: "已配置的情境场景当前不会参与分配。",
       emptyTitle: "还没有常驻播单",
-      emptyDescription: "将喜欢的播单设为常驻，保持固定出现比例。",
       playlistHeader: "播单",
       shareHeader: "固定占比",
-      bindingRequired: "请选择播单",
+      bindingRequired: "未绑定播单",
       unavailablePlaylist: "播单不在扫描结果中",
       invalidShare: "需为 1–100 整数",
       duplicatePlaylist: "该播单已存在",
@@ -555,44 +530,34 @@ const zh: SettingsCopy = {
     title: "调度风格",
     description: "调整各维度响应优先级与防打扰节奏。",
     preferencesTitle: "情境偏好",
-    preferencesDescription: "从左到右优先级依次降低；同一槽位内并列，靠后层级在余量中继续生效。",
+    preferencesDescription: "高优先级条件会被更积极响应，同一格内同等优先。",
     highPriority: "高优先级",
-    fallbackPriority: "低优先级 / 兜底",
+    fallbackPriority: "低优先级",
     addTier: "新建层级",
     tierLabel: (n) => `优先级 ${n}`,
-    unassignedLabel: "未指定（最后兜底参与）",
+    unassignedLabel: "默认参与",
     moveDimension: (name) => `调整「${name}」优先级`,
     moveToTier: (n) => `移至优先级 ${n}`,
     moveToNewTier: "移至新建层级",
-    moveToUnassigned: "移至未指定",
+    moveToUnassigned: "移至默认参与",
     moveTierLeft: (n) => `左移优先级 ${n}`,
     moveTierRight: (n) => `右移优先级 ${n}`,
     removeTier: (n) => `删除优先级 ${n}`,
     dimensionLabels: { weather: "天气", activity: "活动", time: "时段", season: "季节" },
     undoPreferences: "调整情境偏好",
     disturbanceTitle: "防打扰与节奏",
-    disturbanceLevel: "防打扰程度",
-    presetDescriptions: {
-      eager: "快速响应变化，适合喜欢频繁换壁纸。",
-      responsive: "较短等待时间，兼顾及时与稳定。",
-      balanced: "默认平衡，避免打扰的同时保持变化。",
-      quiet: "减少切换频率，适合专注工作。",
-      minimal: "仅在较长空闲后切换，最大限度保持安静。",
-    },
-    customDescription: "已使用自定义的等待时间与轮换间隔。",
-    disturbanceLabels: {
-      eager: "积极",
-      responsive: "灵敏",
-      balanced: "平衡",
-      quiet: "安静",
-      minimal: "最少打扰",
-    },
     startupGrace: "启动等待",
     idleBeforeSwitch: "空闲等待",
     cycleInterval: "基础轮换间隔",
     seconds: "秒",
     minutes: "分钟",
     nonNegative: "请输入不小于 0 的整数。",
+    suggestionsAria: (label) => `选择${label}常用值`,
+    timingOptionLabel: {
+      startupGrace: (v) => (v === 0 ? "0 秒（立即）" : v >= 60 && v % 60 === 0 ? `${v} 秒（${v / 60} 分钟）` : `${v} 秒`),
+      idleBeforeSwitch: (v) => (v === 0 ? "0 秒（不等待）" : v >= 60 && v % 60 === 0 ? `${v} 秒（${v / 60} 分钟）` : `${v} 秒`),
+      cycleInterval: (v) => (v >= 60 && v % 60 === 0 ? `${v} 分钟（${v / 60} 小时）` : `${v} 分钟`),
+    },
     timingHints: {
       startupGrace: "调度器启动后允许首次切换的最短等待时间。",
       idleBeforeSwitch: "停止键鼠操作多久后才允许切换壁纸。",
@@ -607,10 +572,10 @@ const zh: SettingsCopy = {
     leisureTitle: "休闲",
     processLabel: "进程名",
     keywordLabel: "窗口标题关键词",
-    workProcessPlaceholder: "如 code.exe，回车添加",
-    workKeywordPlaceholder: "如 Pull Request，回车添加",
-    leisureProcessPlaceholder: "如 steam.exe，回车添加",
-    leisureKeywordPlaceholder: "如 哔哩哔哩，回车添加",
+    workProcessPlaceholder: "code",
+    workKeywordPlaceholder: "腾讯文档",
+    leisureProcessPlaceholder: "steam",
+    leisureKeywordPlaceholder: "哔哩哔哩",
     add: "添加",
     duplicateHint: "该规则已在当前列表中。",
     conflictHint: "该规则已在另一组中，无法重复添加。",
@@ -620,11 +585,10 @@ const zh: SettingsCopy = {
     importWork: "导入工作",
     importLeisure: "导入休闲",
     alreadyImported: "已导入",
-    imported: (added, skipped) => `新增 ${added} 条规则，跳过 ${skipped} 条`,
+    imported: (added, skipped) => (skipped > 0 ? `新增 ${added} 条规则，跳过 ${skipped} 条` : `新增 ${added} 条规则`),
     packLabels: { development: "开发工具", office: "办公工具", social: "社交沟通", multimedia: "多媒体" },
     rulesHelpTitle: "匹配规则说明",
-    recognitionHelp: "窗口标题关键词优先于进程名。未命中任何规则时，当前活动保持中性。",
-    matchingHelp: "进程名忽略大小写与末尾 .exe；窗口标题只需包含关键词（忽略大小写）。",
+    rulesInfoHint: "窗口标题关键词优先于进程名；进程名忽略大小写与 .exe 后缀，窗口标题包含关键词即匹配。",
     undoUpdate: "修改活动识别规则",
   },
   errors: {
@@ -639,7 +603,6 @@ const zh: SettingsCopy = {
       request_error: "网络请求失败。",
       invalid_json: "服务返回了无法解析的数据。",
       invalid_response: "服务返回的数据不完整。",
-      provider_error: "定位服务拒绝了此次查询。",
     },
     httpRateLimited: "请求过于频繁，请稍后重试。",
     httpForbidden: "服务拒绝了请求，请检查网络或代理。",
@@ -674,7 +637,6 @@ const en: SettingsCopy = {
     closeMenu: "Close navigation menu",
   },
   status: {
-    saved: "Saved",
     saving: "Saving…",
     undo: "Undo",
     redo: "Redo",
@@ -731,9 +693,7 @@ const en: SettingsCopy = {
     description: "Language, appearance, and startup preferences.",
     groupTitle: "Preferences",
     language: "Language",
-    languageDescription: "Display language for this window and the tray menu.",
     appearance: "Appearance",
-    appearanceDescription: "Uses Catppuccin Latte and Mocha themes.",
     themeAuto: "System",
     themeLight: "Light",
     themeDark: "Dark",
@@ -750,18 +710,18 @@ const en: SettingsCopy = {
     description: "Locate the executable and scan usable playlists.",
     executableGroup: "Executable",
     pathLabel: "Executable path",
-    pathDescription: "Leave blank to auto-detect wallpaper64.exe from Steam libraries.",
-    pathPlaceholder: "Auto-detect, or choose wallpaper64.exe",
+    pathPlaceholder: "Choose or enter wallpaper64.exe path",
     chooseFile: "Browse",
-    scan: "Scan",
-    detect: "Auto-detect",
-    scanning: "Scanning…",
-    staleHint: "Path changed. Scan to apply and refresh playlists.",
+    validate: "Verify",
+    detect: "Detect from Steam",
+    verifiedStatus: (kind) => (kind === "detected" ? "Detected from Steam" : "Valid path"),
+    refreshedToast: "Playlists refreshed",
+    staleHint: "Path changed. Verify to apply and refresh playlists.",
     playlistsGroup: "Playlists",
     foundSummary: (usable, total) =>
       usable === total
-        ? `${total} usable ${total === 1 ? "playlist" : "playlists"}`
-        : `${usable} of ${total} usable (empty playlists cannot be assigned)`,
+        ? `Found ${total} usable ${total === 1 ? "playlist" : "playlists"}`
+        : `Found ${usable} of ${total} usable (empty playlists cannot be assigned)`,
     playlistColumn: "Playlist",
     countColumn: "Wallpapers",
     itemCount: (n) => `${n}`,
@@ -776,14 +736,10 @@ const en: SettingsCopy = {
     title: "Weather & Location",
     description: "Enable live weather and local sunrise/sunset scheduling.",
     cardTitle: "Location & connection",
+    infoHint: "Tunalo uses your coordinates to sense your surroundings, matching wallpapers to the moment.",
+    infoAria: "How coordinates are used",
     testAria: "Test weather connection",
-    estimateTitle: "Estimate location",
-    estimateDescription: "Uses your public IP for city-level coordinates, or look them up on a map.",
-    estimate: "Estimate",
-    estimating: "Estimating…",
-    openMap: "Open map",
     coordinatesTitle: "Coordinates",
-    coordinatesDescription: "Latitude -90° to 90°, longitude -180° to 180°",
     latitude: "Latitude",
     longitude: "Longitude",
     latitudeShort: "Lat",
@@ -793,16 +749,12 @@ const en: SettingsCopy = {
     invalidLatitude: "Latitude must be between -90 and 90.",
     invalidLongitude: "Longitude must be between -180 and 180.",
     partialHint: "Enter both latitude and longitude, or clear both.",
-    emptyHint: "No coordinates set. Adding them enables weather and local sunrise/sunset scheduling.",
     validating: "Testing connection…",
     connected: "Weather connection active",
     connectedWithWeather: (weather) => `Connected · Current weather: ${weather}`,
     connectedUnknownWeather: "Connected · Current weather unrecognized",
     verifiedAt: (date) => `Verified ${date}`,
-    detected: (city) => (city ? `Estimated ${city} — verifying…` : "Coordinates filled — verifying…"),
-    detectionFailed: (detail) => `Location estimate failed: ${detail}`,
     saveAnyway: "Save coordinates anyway",
-    configuredHint: "Coordinates saved. Use the test button above to verify the weather connection.",
     savedUnverified: "Coordinates saved without verification. Use the test button above to check anytime.",
     attribution: "Weather data by Open-Meteo",
     undoSet: "Update location",
@@ -893,24 +845,23 @@ const en: SettingsCopy = {
       rain: "Rain",
       snow: "Snow",
     },
-    presetAdded: (name) => `Added "${name}" — assign a playlist`,
-    presetGroupAdded: (count) => `Added ${count} scenes`,
+    undoAddGroup: (count) => `Add ${count} scenes`,
+    matchAllGroupsHint: (count) => `All ${count} selected groups must match`,
     emptyTitle: "No contextual scenes yet",
     emptyDescription: "Quickly add presets for seasons, times, weather, or activities, or create a custom scene.",
     noMatch: "No matching scenes",
     clearFilter: "Clear filter",
     playlistPlaceholder: "Select playlist…",
-    searchPlaylist: "Filter playlists…",
+    searchPlaylist: "Search playlists",
     noPlaylistMatch: "No matches",
     noPlaylistsWarning: "No usable playlists found. Scan Wallpaper Engine first.",
     openWallpaper: "Go to scan",
-    unboundHint: "Unbound (staged locally)",
+    unboundHint: "Unbound",
     unavailableHint: "Missing from latest scan",
     nameLabel: "Scene name",
     namePlaceholder: "e.g. Winter rain or snow",
     nameRequired: "Enter a scene name.",
     cuesRequired: "Select at least one cue.",
-    situationLabel: "Situation (matches any cue in a group, requires all selected groups)",
     undoAdd: (name) => `Add scene "${name}"`,
     undoEdit: (name) => `Edit scene "${name}"`,
     undoRemove: (name) => `Remove scene "${name}"`,
@@ -918,16 +869,15 @@ const en: SettingsCopy = {
     evergreen: {
       description: "Evergreen playlists ignore weather, time, season, and activity, keeping a fixed share.",
       add: "Add evergreen",
-      summary: (total, remaining) => `${total}% evergreen · ${remaining}% contextual`,
-      remainingLabel: (remaining) => `Contextual ${remaining}%`,
-      exceeds: (total) => `Total share is ${total}% (cannot exceed 100%).`,
+      summary: (total) => `${total}% evergreen`,
+      remainingLabel: (remaining) => `${remaining}% contextual`,
+      exceeds: "Total share cannot exceed 100%.",
       scaleTo100: "Scale to 100%",
-      fullNotice: "Evergreen playlists use 100%, so contextual scenes will not be selected right now.",
+      fullNotice: "Contextual scenes will not be selected right now.",
       emptyTitle: "No evergreen playlists yet",
-      emptyDescription: "Keep favorite playlists in constant rotation with a fixed share.",
       playlistHeader: "Playlist",
       shareHeader: "Share",
-      bindingRequired: "Choose a playlist",
+      bindingRequired: "Unbound",
       unavailablePlaylist: "Missing from scan",
       invalidShare: "1–100 integer",
       duplicatePlaylist: "Already added",
@@ -941,44 +891,34 @@ const en: SettingsCopy = {
     title: "Scheduling",
     description: "Control dimension priorities and interruption pacing.",
     preferencesTitle: "Context priorities",
-    preferencesDescription: "Priority decreases from left to right. Dimensions in one slot share equal weight.",
+    preferencesDescription: "Higher-priority conditions are favored more strongly; items in the same slot share equal weight.",
     highPriority: "Higher priority",
-    fallbackPriority: "Lower / fallback",
+    fallbackPriority: "Low priority",
     addTier: "New tier",
     tierLabel: (n) => `Priority ${n}`,
-    unassignedLabel: "Unassigned (fallback)",
+    unassignedLabel: "Default",
     moveDimension: (name) => `Move "${name}"`,
     moveToTier: (n) => `Move to priority ${n}`,
     moveToNewTier: "Move to new tier",
-    moveToUnassigned: "Move to unassigned",
+    moveToUnassigned: "Move to default",
     moveTierLeft: (n) => `Move priority ${n} left`,
     moveTierRight: (n) => `Move priority ${n} right`,
     removeTier: (n) => `Remove priority ${n}`,
     dimensionLabels: { weather: "Weather", activity: "Activity", time: "Time", season: "Season" },
     undoPreferences: "Update context priorities",
     disturbanceTitle: "Interruption & pacing",
-    disturbanceLevel: "Interruption level",
-    presetDescriptions: {
-      eager: "Reacts quickly with frequent wallpaper changes.",
-      responsive: "Short waits for timely yet calm transitions.",
-      balanced: "Balances responsiveness with quiet desktop time.",
-      quiet: "Switches sparingly while you focus.",
-      minimal: "Waits longest between changes to minimize distractions.",
-    },
-    customDescription: "Using custom wait times and cycle interval.",
-    disturbanceLabels: {
-      eager: "Eager",
-      responsive: "Responsive",
-      balanced: "Balanced",
-      quiet: "Quiet",
-      minimal: "Minimal",
-    },
     startupGrace: "Startup wait",
     idleBeforeSwitch: "Idle wait",
     cycleInterval: "Rotation interval",
     seconds: "s",
     minutes: "min",
     nonNegative: "Enter a whole number ≥ 0.",
+    suggestionsAria: (label) => `Preset values for ${label}`,
+    timingOptionLabel: {
+      startupGrace: (v) => (v === 0 ? "0 s (Immediate)" : v >= 60 && v % 60 === 0 ? `${v} s (${v / 60} min)` : `${v} s`),
+      idleBeforeSwitch: (v) => (v === 0 ? "0 s (No wait)" : v >= 60 && v % 60 === 0 ? `${v} s (${v / 60} min)` : `${v} s`),
+      cycleInterval: (v) => (v >= 60 && v % 60 === 0 ? `${v} min (${v / 60} h)` : `${v} min`),
+    },
     timingHints: {
       startupGrace: "Minimum delay after launch before the first switch attempt.",
       idleBeforeSwitch: "How long keyboard/mouse must stay idle before switching.",
@@ -993,10 +933,10 @@ const en: SettingsCopy = {
     leisureTitle: "Leisure",
     processLabel: "Process names",
     keywordLabel: "Window title keywords",
-    workProcessPlaceholder: "e.g. code.exe, Enter to add",
-    workKeywordPlaceholder: "e.g. Pull Request, Enter to add",
-    leisureProcessPlaceholder: "e.g. steam.exe, Enter to add",
-    leisureKeywordPlaceholder: "e.g. YouTube, Enter to add",
+    workProcessPlaceholder: "code",
+    workKeywordPlaceholder: "Google Docs",
+    leisureProcessPlaceholder: "steam",
+    leisureKeywordPlaceholder: "YouTube",
     add: "Add",
     duplicateHint: "Already in this list.",
     conflictHint: "Already used in the other group.",
@@ -1006,11 +946,10 @@ const en: SettingsCopy = {
     importWork: "Add to work",
     importLeisure: "Add to leisure",
     alreadyImported: "Imported",
-    imported: (added, skipped) => `Added ${added}, skipped ${skipped}`,
+    imported: (added, skipped) => (skipped > 0 ? `Added ${added}, skipped ${skipped}` : `Added ${added} ${added === 1 ? "rule" : "rules"}`),
     packLabels: { development: "Developer tools", office: "Office tools", social: "Social", multimedia: "Multimedia" },
     rulesHelpTitle: "How matching works",
-    recognitionHelp: "Window title keywords take precedence over process names. Unmatched windows remain neutral.",
-    matchingHelp: "Processes match exactly (ignoring case and trailing .exe); titles use substring matching.",
+    rulesInfoHint: "Window title keywords take precedence over process names. Processes ignore case and .exe; titles use substring matching.",
     undoUpdate: "Update activity rules",
   },
   errors: {
@@ -1025,7 +964,6 @@ const en: SettingsCopy = {
       request_error: "Network request failed.",
       invalid_json: "Unreadable response from service.",
       invalid_response: "Incomplete response from service.",
-      provider_error: "Location service rejected the request.",
     },
     httpRateLimited: "Rate limit reached. Try again later.",
     httpForbidden: "Request denied. Check your network or proxy.",
@@ -1051,8 +989,16 @@ export function formatSituationSummary(situation: SceneSituation, locale: Locale
   const labels = SETTINGS_COPY[locale].scenes.cueLabels
   const groups = SCENE_DIMENSIONS.map((dimension) => situation[dimension] ?? [])
     .filter((cues) => cues.length > 0)
-    .map((cues) => cues.map((cue) => labels[cue]).join(locale === "zh" ? "或" : " / "))
+    .map((cues) => cues.map((cue) => labels[cue]).join(locale === "zh" ? " 或 " : " or "))
   return groups.join(" · ")
+}
+
+export function formatSituationPreview(situation: SceneSituation, locale: Locale): string {
+  const activeCount = SCENE_DIMENSIONS.filter((dimension) => (situation[dimension]?.length ?? 0) > 0).length
+  if (activeCount === 0) return ""
+  const summary = formatSituationSummary(situation, locale)
+  if (activeCount === 1) return summary
+  return locale === "zh" ? `同时满足：${summary}` : `Matches all: ${summary}`
 }
 
 export function formatList(items: string[], locale: Locale): string {

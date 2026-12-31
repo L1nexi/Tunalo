@@ -5,7 +5,7 @@ import type { Dimension, DimensionCues, SceneProfile } from "@/api/profile"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { formatSituationSummary } from "../../copy"
+import { formatSituationPreview, formatSituationSummary } from "../../copy"
 import { copyScene, SCENE_CUES, SCENE_DIMENSIONS } from "../../model"
 import { useSettingsContext } from "../../store/useSettingsStore"
 
@@ -32,6 +32,25 @@ function focusNameInput(): void {
 }
 
 const summary = computed(() => formatSituationSummary(local.value.situation, locale.value))
+const activeDimensions = computed(() =>
+  SCENE_DIMENSIONS.filter((dimension) => (local.value.situation[dimension]?.length ?? 0) > 0),
+)
+const totalSelectedCues = computed(() =>
+  activeDimensions.value.reduce((total, dim) => total + (local.value.situation[dim]?.length ?? 0), 0),
+)
+const previewText = computed(() => {
+  const dimCount = activeDimensions.value.length
+  if (dimCount === 0) return ""
+  const sameAsName = local.value.name.trim() === summary.value
+  if (dimCount === 1) {
+    if (totalSelectedCues.value <= 1 || sameAsName) return ""
+    return summary.value
+  }
+  if (sameAsName) {
+    return copy.value.scenes.matchAllGroupsHint(dimCount)
+  }
+  return formatSituationPreview(local.value.situation, locale.value)
+})
 const nameInvalid = computed(() => attempted.value && !local.value.name.trim())
 const cuesInvalid = computed(() => attempted.value && !summary.value)
 
@@ -87,71 +106,74 @@ onMounted(() => {
 
 <template>
   <form
-    class="flex flex-col gap-3.5 bg-muted/35 px-4 py-4"
+    class="flex flex-col divide-y divide-border bg-muted/25"
     @submit.prevent="submit"
     @keydown.esc.stop.prevent="emit('cancel')"
   >
-    <div class="flex flex-col gap-1.5">
-      <label for="inline-scene-name" class="text-xs font-medium text-muted-foreground">
-        {{ copy.scenes.nameLabel }}
-      </label>
+    <div class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div class="flex min-w-0 flex-col gap-0.5">
+        <label for="inline-scene-name" class="text-sm font-medium text-card-foreground">
+          {{ copy.scenes.nameLabel }}
+        </label>
+        <p v-if="nameInvalid" class="text-xs text-destructive" role="alert">
+          {{ copy.scenes.nameRequired }}
+        </p>
+      </div>
       <Input
         id="inline-scene-name"
-        class="h-8 max-w-xs text-sm"
+        class="h-8 w-full text-sm sm:w-56"
         :model-value="local.name"
         :placeholder="copy.scenes.namePlaceholder"
         :aria-invalid="nameInvalid || undefined"
         @update:model-value="updateName"
       />
-      <p v-if="nameInvalid" class="text-xs text-destructive" role="alert">
-        {{ copy.scenes.nameRequired }}
-      </p>
     </div>
 
-    <div class="flex flex-col gap-2">
-      <p class="text-xs font-medium text-muted-foreground">{{ copy.scenes.situationLabel }}</p>
-      <div class="grid gap-2.5 sm:grid-cols-2">
-        <div
-          v-for="dimension in SCENE_DIMENSIONS"
-          :key="dimension"
-          class="flex items-center gap-2"
+    <div
+      v-for="dimension in SCENE_DIMENSIONS"
+      :key="dimension"
+      class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+    >
+      <span class="shrink-0 text-sm font-medium text-card-foreground">
+        {{ copy.scenes.presetGroups[dimension] }}
+      </span>
+      <ToggleGroup
+        type="multiple"
+        size="sm"
+        :spacing="1"
+        class="flex-wrap self-start rounded-lg border border-border bg-muted p-0.5 sm:self-auto"
+        :aria-label="copy.scenes.presetGroups[dimension]"
+        :model-value="local.situation[dimension] ?? []"
+        @update:model-value="setCues(dimension, $event)"
+      >
+        <ToggleGroupItem
+          v-for="cue in SCENE_CUES[dimension]"
+          :key="cue"
+          :value="cue"
+          class="h-7 px-2.5 text-xs"
         >
-          <span class="w-10 shrink-0 text-xs text-muted-foreground">
-            {{ copy.scenes.presetGroups[dimension] }}
-          </span>
-          <ToggleGroup
-            type="multiple"
-            variant="outline"
-            size="sm"
-            :spacing="1"
-            class="flex-wrap"
-            :aria-label="copy.scenes.presetGroups[dimension]"
-            :model-value="local.situation[dimension] ?? []"
-            @update:model-value="setCues(dimension, $event)"
-          >
-            <ToggleGroupItem
-              v-for="cue in SCENE_CUES[dimension]"
-              :key="cue"
-              :value="cue"
-              class="h-7 px-2 text-xs"
-            >
-              {{ copy.scenes.cueLabels[cue] }}
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-      </div>
-      <p v-if="cuesInvalid" class="text-xs text-destructive" role="alert">
-        {{ copy.scenes.cuesRequired }}
-      </p>
+          {{ copy.scenes.cueLabels[cue] }}
+        </ToggleGroupItem>
+      </ToggleGroup>
     </div>
 
-    <div class="flex items-center justify-end gap-2 pt-1">
-      <Button type="button" variant="ghost" size="xs" @click="emit('cancel')">
-        {{ copy.common.cancel }}
-      </Button>
-      <Button type="submit" size="xs">
-        {{ copy.common.done }}
-      </Button>
+    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <p v-if="cuesInvalid" class="text-xs text-destructive" role="alert">
+          {{ copy.scenes.cuesRequired }}
+        </p>
+        <p v-else-if="previewText" class="text-xs text-muted-foreground" role="status">
+          {{ previewText }}
+        </p>
+      </div>
+      <div class="flex shrink-0 items-center gap-2">
+        <Button type="button" variant="ghost" size="xs" @click="emit('cancel')">
+          {{ copy.common.cancel }}
+        </Button>
+        <Button type="submit" size="xs">
+          {{ copy.common.done }}
+        </Button>
+      </div>
     </div>
   </form>
 </template>

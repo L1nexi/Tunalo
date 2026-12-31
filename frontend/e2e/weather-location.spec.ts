@@ -15,6 +15,11 @@ test("weather coordinates validate on blur and support unreachable fallback", as
   await page.goto("/?locale=zh&test=1")
   await page.getByRole("button", { name: "天气与地点" }).click()
 
+  await expect(page.getByRole("button", { name: "估算经纬度" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "打开地图" })).toHaveCount(0)
+  await page.getByRole("button", { name: "经纬度用途说明" }).hover()
+  await expect(page.getByRole("tooltip")).toContainText("Tunalo 使用经纬度感知你周围的环境变化，让壁纸切换更贴合当下。")
+
   await page.locator("#weather-latitude").fill("35.68")
   await page.locator("#weather-longitude").fill("139.76")
   await page.locator("#weather-longitude").blur()

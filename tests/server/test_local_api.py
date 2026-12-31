@@ -287,58 +287,38 @@ def test_api_setup_reports_unreadable_wallpaper_engine_config(tmp_path: Path):
     assert body == {"error": "wallpaper_engine_config_not_found"}
 
 
-def test_api_setup_estimates_coordinates_and_returns_city_without_exposing_ip(app, monkeypatch):
-    class Response:
-        status_code = 200
+def test_api_detects_wallpaper_engine_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable = _wallpaper_engine_path(tmp_path)
+    monkeypatch.setattr("server.routes.profile_support.detect_wallpaper_engine_path", lambda: executable)
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
-        @staticmethod
-        def json():
-            return {
-                "ip": "203.0.113.10",
-                "city": " Shanghai ",
-                "latitude": 31.2304,
-                "longitude": 121.4737,
-            }
+    status, body = wsgi_request(app, "POST", "/api/wallpaper-engine/detections")
 
-    monkeypatch.setattr("integrations.ip_location.requests.get", lambda *_args, **_kwargs: Response())
-
-    status, body = wsgi_request(app, "POST", "/api/location-estimates")
-
-    assert "201" in status
-    assert body == {
-        "location": {
-            "city": "Shanghai",
-            "latitude": 31.2304,
-            "longitude": 121.4737,
-        }
-    }
+    assert "200" in status
+    assert body == {"wallpaper_engine_path": executable}
 
 
-def test_api_setup_reports_unavailable_location_detection(app, monkeypatch):
-    class Response:
-        status_code = 429
+def test_api_detect_reports_missing_wallpaper_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("server.routes.profile_support.detect_wallpaper_engine_path", lambda: None)
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
-    monkeypatch.setattr("integrations.ip_location.requests.get", lambda *_args, **_kwargs: Response())
+    status, body = wsgi_request(app, "POST", "/api/wallpaper-engine/detections")
 
-    status, body = wsgi_request(app, "POST", "/api/location-estimates")
-
-    assert "503" in status
-    assert body == {"error": "location_detection_unavailable", "reason": "http_status", "http_status": 429}
+    assert "404" in status
+    assert body == {"error": "wallpaper_engine_executable_not_found"}
 
 
-def test_api_setup_logs_safe_location_failure_reason(app, monkeypatch, caplog):
-    def proxy_error(*_args, **_kwargs):
-        raise requests.exceptions.ProxyError("proxy URL included private-token=fake-secret")
+def test_api_playlist_scan_rejects_empty_path(tmp_path: Path) -> None:
+    app = build_api_app(ConfigStore(str(tmp_path / "profile")))
 
-    monkeypatch.setattr("integrations.ip_location.requests.get", proxy_error)
+    status, body = wsgi_post(
+        app,
+        "/api/wallpaper-engine/playlist-scans",
+        {"wallpaper_engine_path": ""},
+    )
 
-    status, body = wsgi_request(app, "POST", "/api/location-estimates")
-
-    assert "503" in status
-    assert body == {"error": "location_detection_unavailable", "reason": "proxy_error"}
-    warnings = [record.message for record in caplog.records if record.name == "Tunalo.API"]
-    assert any("Location estimate unavailable: reason=proxy_error" in message for message in warnings)
-    assert all("fake-secret" not in message for message in warnings)
+    assert "422" in status
+    assert body["error"] == "invalid_wallpaper_engine_request"
 
 
 @pytest.mark.parametrize("weather_code, weather_type", [(0, "clear"), (61, "light_rain"), (999, "unknown")])

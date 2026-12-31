@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **非阻塞首次启动与聚光灯引导**：放宽 Profile v5 校验允许空场景／空常驻与空天气坐标，并移除无用的 `weather.location.name` 字段（旧 `profile.json` 若含该字段需删除）；首次启动自动探测 `wallpaper64.exe` 成功即直接入驻托盘并打开带 3 步可跳过聚光灯的设置窗口，仅在探测失败时停在最小路径选择界面。
 - **场景级联菜单、行内编辑与水平偏好流**：「添加场景」改为悬停级联子菜单与行内原地展开编辑，取消常驻复选框并升级播单选择器为打字 + `Enter`/`Tab` 极速补全；常驻页新增分段占比条与一键「缩放到 100%」；情境偏好改为从左到右水平级联槽位并支持拖拽与点击菜单调整。
 - **领域术语统一**：全站中英文文案对齐 `CONTEXT.md`（`leisure` 统一为「休闲」，统一使用「时段」「播单」「情境」「线索」）。
+- **连接与调度界面进一步精简**：移除 IP 估算经纬度（`/api/location-estimates`）与「打开地图」外链，改为 `ⓘ` 提示用途；拆分 `POST /api/wallpaper-engine/detections` 与 `POST /api/wallpaper-engine/playlist-scans`，显式区分「验证」与「从 Steam 检测」；`Wallpaper Engine`、场景行内编辑与 `活动识别` 页面改为水平布局并附实时自然语言预览；移除「防打扰程度」总预设行，改为 3 行带常用建议值的直接输入；清理各设置页重复状态提示与冗余 Toast。
 
 ## [0.15.1] - 2026-12-28
 

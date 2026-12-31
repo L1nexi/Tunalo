@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { cn } from "@/lib/utils"
+import InfoHint from "../components/InfoHint.vue"
 import SettingsGroup from "../components/SettingsGroup.vue"
 import { formatList } from "../copy"
 import {
@@ -24,7 +25,6 @@ import ActivityRuleInput from "./activity/ActivityRuleInput.vue"
 const { draft, locale, copy, commitChange } = useSettingsContext()
 
 const packsOpen = ref(false)
-const helpOpen = ref(false)
 const conflicts = computed(() => activityConflicts(draft))
 
 function updateField(field: ActivityField, values: string[]): void {
@@ -47,7 +47,7 @@ function isPackComplete(pack: ActivityRulePack): boolean {
 </script>
 
 <template>
-  <div class="flex flex-col gap-5">
+  <div class="flex flex-col gap-6">
     <Alert v-if="conflicts.length > 0" variant="destructive">
       <TriangleAlertIcon />
       <AlertTitle>{{ copy.activity.conflictTitle }}</AlertTitle>
@@ -56,69 +56,71 @@ function isPackComplete(pack: ActivityRulePack): boolean {
       </AlertDescription>
     </Alert>
 
-    <div class="grid gap-5 lg:grid-cols-2">
-      <SettingsGroup :title="copy.activity.workTitle">
-        <ActivityRuleInput
-          id="work-processes"
-          :label="copy.activity.processLabel"
-          :values="draft.activity.work_processes"
-          :other-values="draft.activity.leisure_processes"
-          :normalize="normalizeProcess"
-          :placeholder="copy.activity.workProcessPlaceholder"
-          :add-label="copy.activity.add"
-          :remove-label="copy.common.remove"
-          :clear-label="copy.common.clear"
-          :duplicate-hint="copy.activity.duplicateHint"
-          :conflict-hint="copy.activity.conflictHint"
-          @change="updateField('work_processes', $event)"
-        />
-        <ActivityRuleInput
-          id="work-title-keywords"
-          :label="copy.activity.keywordLabel"
-          :values="draft.activity.work_title_keywords"
-          :other-values="draft.activity.leisure_title_keywords"
-          :normalize="normalizeTitle"
-          :placeholder="copy.activity.workKeywordPlaceholder"
-          :add-label="copy.activity.add"
-          :remove-label="copy.common.remove"
-          :clear-label="copy.common.clear"
-          :duplicate-hint="copy.activity.duplicateHint"
-          :conflict-hint="copy.activity.conflictHint"
-          @change="updateField('work_title_keywords', $event)"
-        />
-      </SettingsGroup>
+    <SettingsGroup :title="copy.activity.workTitle">
+      <template #title-meta>
+        <InfoHint :text="copy.activity.rulesInfoHint" :label="copy.activity.rulesHelpTitle" />
+      </template>
 
-      <SettingsGroup :title="copy.activity.leisureTitle">
-        <ActivityRuleInput
-          id="leisure-processes"
-          :label="copy.activity.processLabel"
-          :values="draft.activity.leisure_processes"
-          :other-values="draft.activity.work_processes"
-          :normalize="normalizeProcess"
-          :placeholder="copy.activity.leisureProcessPlaceholder"
-          :add-label="copy.activity.add"
-          :remove-label="copy.common.remove"
-          :clear-label="copy.common.clear"
-          :duplicate-hint="copy.activity.duplicateHint"
-          :conflict-hint="copy.activity.conflictHint"
-          @change="updateField('leisure_processes', $event)"
-        />
-        <ActivityRuleInput
-          id="leisure-title-keywords"
-          :label="copy.activity.keywordLabel"
-          :values="draft.activity.leisure_title_keywords"
-          :other-values="draft.activity.work_title_keywords"
-          :normalize="normalizeTitle"
-          :placeholder="copy.activity.leisureKeywordPlaceholder"
-          :add-label="copy.activity.add"
-          :remove-label="copy.common.remove"
-          :clear-label="copy.common.clear"
-          :duplicate-hint="copy.activity.duplicateHint"
-          :conflict-hint="copy.activity.conflictHint"
-          @change="updateField('leisure_title_keywords', $event)"
-        />
-      </SettingsGroup>
-    </div>
+      <ActivityRuleInput
+        id="work-processes"
+        :label="copy.activity.processLabel"
+        :values="draft.activity.work_processes"
+        :other-values="draft.activity.leisure_processes"
+        :normalize="normalizeProcess"
+        :placeholder="copy.activity.workProcessPlaceholder"
+        :add-label="copy.activity.add"
+        :remove-label="copy.common.remove"
+        :clear-label="copy.common.clear"
+        :duplicate-hint="copy.activity.duplicateHint"
+        :conflict-hint="copy.activity.conflictHint"
+        @change="updateField('work_processes', $event)"
+      />
+      <ActivityRuleInput
+        id="work-title-keywords"
+        :label="copy.activity.keywordLabel"
+        :values="draft.activity.work_title_keywords"
+        :other-values="draft.activity.leisure_title_keywords"
+        :normalize="normalizeTitle"
+        :placeholder="copy.activity.workKeywordPlaceholder"
+        :add-label="copy.activity.add"
+        :remove-label="copy.common.remove"
+        :clear-label="copy.common.clear"
+        :duplicate-hint="copy.activity.duplicateHint"
+        :conflict-hint="copy.activity.conflictHint"
+        @change="updateField('work_title_keywords', $event)"
+      />
+    </SettingsGroup>
+
+    <SettingsGroup :title="copy.activity.leisureTitle">
+      <ActivityRuleInput
+        id="leisure-processes"
+        :label="copy.activity.processLabel"
+        :values="draft.activity.leisure_processes"
+        :other-values="draft.activity.work_processes"
+        :normalize="normalizeProcess"
+        :placeholder="copy.activity.leisureProcessPlaceholder"
+        :add-label="copy.activity.add"
+        :remove-label="copy.common.remove"
+        :clear-label="copy.common.clear"
+        :duplicate-hint="copy.activity.duplicateHint"
+        :conflict-hint="copy.activity.conflictHint"
+        @change="updateField('leisure_processes', $event)"
+      />
+      <ActivityRuleInput
+        id="leisure-title-keywords"
+        :label="copy.activity.keywordLabel"
+        :values="draft.activity.leisure_title_keywords"
+        :other-values="draft.activity.work_title_keywords"
+        :normalize="normalizeTitle"
+        :placeholder="copy.activity.leisureKeywordPlaceholder"
+        :add-label="copy.activity.add"
+        :remove-label="copy.common.remove"
+        :clear-label="copy.common.clear"
+        :duplicate-hint="copy.activity.duplicateHint"
+        :conflict-hint="copy.activity.conflictHint"
+        @change="updateField('leisure_title_keywords', $event)"
+      />
+    </SettingsGroup>
 
     <SettingsGroup>
       <Collapsible v-model:open="packsOpen">
@@ -158,24 +160,6 @@ function isPackComplete(pack: ActivityRulePack): boolean {
                 </Button>
               </template>
             </div>
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-
-      <Collapsible v-model:open="helpOpen">
-        <CollapsibleTrigger as-child>
-          <button
-            type="button"
-            class="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <span>{{ copy.activity.rulesHelpTitle }}</span>
-            <ChevronRightIcon :class="cn('size-3.5 transition-transform duration-150', helpOpen && 'rotate-90')" />
-          </button>
-        </CollapsibleTrigger>
-        <CollapsibleContent class="border-t border-border bg-muted/25 px-4 py-3.5">
-          <div class="flex flex-col gap-1.5 text-xs leading-relaxed text-muted-foreground">
-            <p>{{ copy.activity.recognitionHelp }}</p>
-            <p>{{ copy.activity.matchingHelp }}</p>
           </div>
         </CollapsibleContent>
       </Collapsible>

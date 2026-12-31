@@ -158,7 +158,10 @@ function dimLabel(dim: Dimension): string {
     :description="copy.scheduling.preferencesDescription"
   >
     <div class="flex flex-col gap-3 px-4 py-4">
-      <div class="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+      <div
+        v-if="tiers.length > 0"
+        class="flex items-center justify-between text-[11px] font-medium text-muted-foreground"
+      >
         <span>{{ copy.scheduling.highPriority }}</span>
         <span class="mx-3 h-px flex-1 bg-border" aria-hidden="true" />
         <span>{{ copy.scheduling.fallbackPriority }}</span>

@@ -73,12 +73,6 @@ export interface PlaylistScanResult {
   }>
 }
 
-export interface DetectedLocation {
-  latitude: number
-  longitude: number
-  city?: string
-}
-
 export type WeatherType =
   | "clear"
   | "mainly_clear"
@@ -171,9 +165,12 @@ export async function getProfile(): Promise<Profile | null> {
   }
 }
 
-export async function detectLocation(): Promise<DetectedLocation> {
-  const response = await requestJson<{ location: DetectedLocation }>("/api/location-estimates", { method: "POST" })
-  return response.location
+export async function detectWallpaperEngine(): Promise<string> {
+  const response = await requestJson<{ wallpaper_engine_path: string }>(
+    "/api/wallpaper-engine/detections",
+    { method: "POST" },
+  )
+  return response.wallpaper_engine_path
 }
 
 export function validateWeatherConnection(location: WeatherLocationProfile): Promise<WeatherValidationResult> {

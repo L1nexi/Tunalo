@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  CheckIcon,
   MenuIcon,
   Redo2Icon,
   TriangleAlertIcon,
@@ -94,10 +93,9 @@ const pageMeta = computed(() => {
         </Button>
         <span class="truncate text-sm font-semibold">{{ pageMeta.title }}</span>
       </div>
-      <div class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
-        <Spinner v-if="saveStatus === 'saving'" class="size-3.5" />
-        <CheckIcon v-else class="size-3.5" />
-        <span>{{ saveStatus === 'saving' ? copy.status.saving : copy.status.saved }}</span>
+      <div v-if="saveStatus === 'saving'" class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+        <Spinner class="size-3.5" />
+        <span>{{ copy.status.saving }}</span>
       </div>
     </header>
 
@@ -113,11 +111,11 @@ const pageMeta = computed(() => {
       </div>
 
       <div class="mt-3 flex items-center justify-between gap-2 border-t border-sidebar-border pt-3 px-1">
-        <div class="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
-          <Spinner v-if="saveStatus === 'saving'" class="size-3.5" />
-          <CheckIcon v-else class="size-3.5 text-muted-foreground" />
-          <span>{{ saveStatus === 'saving' ? copy.status.saving : copy.status.saved }}</span>
+        <div v-if="saveStatus === 'saving'" class="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+          <Spinner class="size-3.5" />
+          <span>{{ copy.status.saving }}</span>
         </div>
+        <span v-else />
         <TooltipProvider>
           <div class="flex items-center gap-0.5">
             <Tooltip>

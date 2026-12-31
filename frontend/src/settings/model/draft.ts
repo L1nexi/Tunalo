@@ -4,7 +4,7 @@ import { buildEvergreen, evergreenFromProfile, sortedEvergreen } from "./evergre
 import type { EvergreenDraft } from "./evergreen"
 import { hasValidPreferences, normalizePreferenceTiers } from "./preferences"
 import { copyScenes, sortedScenes } from "./scenes"
-import { DISTURBANCE_PRESETS, hasValidTiming, requireNonNegativeInteger } from "./timing"
+import { DEFAULT_DISTURBANCE, hasValidTiming, requireNonNegativeInteger } from "./timing"
 
 export interface ProfileDraft {
   version: 5
@@ -67,7 +67,7 @@ export function createProfileDraft(profile: Profile | null, locale: Locale): Pro
     matching: {
       preference_tiers: [],
     },
-    disturbance: { ...DISTURBANCE_PRESETS.balanced },
+    disturbance: { ...DEFAULT_DISTURBANCE },
     activity: copyActivity(null),
   }
 }

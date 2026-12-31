@@ -4,7 +4,7 @@ import { toast } from "vue-sonner"
 
 import {
   applyProfile,
-  detectLocation,
+  detectWallpaperEngine,
   scanPlaylists,
   validateWeatherConnection,
 } from "@/api/profile"
@@ -30,6 +30,8 @@ import type { GlobalSaveStatus, UndoLabel, WeatherSaveState } from "./autosaveCo
 export type SettingsPageId = "general" | "wallpaper" | "weather" | "scenes" | "scheduling" | "activity"
 export type ScenesTab = "contextual" | "evergreen"
 export type ScanStatus = "idle" | "loading" | "success" | "empty" | "error"
+export type ScanAction = "idle" | "validate" | "detect" | "refresh"
+export type ScanFeedbackKind = "validated" | "detected"
 
 const NATIVE_CLOSE_EVENT = "tunalo:native-close-request"
 
@@ -69,29 +71,26 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
   // Wallpaper Engine scan state (path input stays isolated until a scan succeeds)
   const wallpaperPathInput = ref(initialProfile.wallpaper_engine_path)
   const scanStatus = ref<ScanStatus>("idle")
+  const scanAction = ref<ScanAction>("idle")
   const scanDetail = ref("")
+  const lastScanFeedback = ref<ScanFeedbackKind | null>(null)
   const playlists = ref<PlaylistScanResult["playlists"]>([])
   const scannedPath = ref<string | null>(null)
   const scanStale = computed(
     () => wallpaperPathInput.value.trim() !== (scannedPath.value ?? draft.wallpaper_engine_path).trim(),
   )
+  watch(scanStale, (stale) => {
+    if (stale) lastScanFeedback.value = null
+  })
+  watch(wallpaperPathInput, () => {
+    if (scanStatus.value === "error") {
+      scanStatus.value = playlists.value.length > 0 ? "success" : "idle"
+      scanDetail.value = ""
+    }
+  })
   const usablePlaylists = computed(() => playlists.value.filter((item) => item.item_count > 0))
   const availablePlaylistNames = computed(() => new Set(usablePlaylists.value.map((item) => item.name)))
   const hasScannedPlaylists = computed(() => scanStatus.value === "success" || scanStatus.value === "empty")
-
-  // Weather estimation state
-  const estimatingLocation = ref(false)
-  const locationEstimateMessage = ref("")
-  const locationEstimateError = ref("")
-
-  watch(
-    () => weatherState.value.status,
-    (status) => {
-      if (status !== "validating") {
-        locationEstimateMessage.value = ""
-      }
-    },
-  )
 
   // Registered flush callbacks (active inputs on Weather / Evergreen / Scheduling)
   const flushCallbacks = new Set<() => void>()
@@ -182,25 +181,67 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
     toast(copy.value.status.redone(resolveUndoLabel(result.label, locale.value)))
   }
 
-  async function rescan(pathOverride?: string): Promise<boolean> {
+  async function rescan(
+    pathOverride?: string,
+    options: { source?: "init" | "validate" | "detect" | "refresh" } = {},
+  ): Promise<boolean> {
+    const source = options.source ?? "validate"
     const targetPath = (pathOverride ?? wallpaperPathInput.value).trim()
+    if (!targetPath) {
+      scanStatus.value = "error"
+      scanDetail.value = copy.value.errors.scanCodes.wallpaper_engine_executable_not_found ?? ""
+      scanAction.value = "idle"
+      return false
+    }
     scanStatus.value = "loading"
     scanDetail.value = ""
+    if (source !== "init") {
+      scanAction.value = source
+      if (source !== "refresh") {
+        lastScanFeedback.value = null
+      }
+    }
     try {
       const result = await scanPlaylists(targetPath)
       playlists.value = result.playlists
       scannedPath.value = result.wallpaper_engine_path
-      wallpaperPathInput.value = result.wallpaper_engine_path
+      if (source !== "refresh") {
+        wallpaperPathInput.value = result.wallpaper_engine_path
+      }
       draft.wallpaper_engine_path = result.wallpaper_engine_path
       const usable = result.playlists.filter((item) => item.item_count > 0)
       scanStatus.value = usable.length > 0 ? "success" : "empty"
       if (result.wallpaper_engine_path !== coordinator.getCommittedProfile().wallpaper_engine_path) {
         commitChange(copy.value.wallpaper.undoLabel)
       }
+      if (source === "validate" || source === "detect") {
+        lastScanFeedback.value = source === "detect" ? "detected" : "validated"
+      } else if (source === "refresh") {
+        toast(copy.value.wallpaper.refreshedToast)
+      }
       return true
     } catch (error) {
       scanStatus.value = "error"
       scanDetail.value = describeScanError(error, locale.value)
+      return false
+    } finally {
+      scanAction.value = "idle"
+    }
+  }
+
+  async function detectWallpaperEnginePath(): Promise<boolean> {
+    scanAction.value = "detect"
+    scanStatus.value = "loading"
+    scanDetail.value = ""
+    lastScanFeedback.value = null
+    try {
+      const detected = await detectWallpaperEngine()
+      wallpaperPathInput.value = detected
+      return await rescan(detected, { source: "detect" })
+    } catch (error) {
+      scanStatus.value = "error"
+      scanDetail.value = describeScanError(error, locale.value)
+      scanAction.value = "idle"
       return false
     }
   }
@@ -209,32 +250,10 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
     const selected = await window.pywebview?.api.choose_wallpaper_engine()
     if (!selected) return
     wallpaperPathInput.value = selected
-    await rescan(selected)
-  }
-
-  async function estimateCoordinates(): Promise<void> {
-    if (estimatingLocation.value) return
-    estimatingLocation.value = true
-    locationEstimateMessage.value = ""
-    locationEstimateError.value = ""
-    try {
-      const loc = await detectLocation()
-      draft.weather.location.latitude = loc.latitude
-      draft.weather.location.longitude = loc.longitude
-      locationEstimateMessage.value = copy.value.weather.detected(loc.city ?? null)
-      coordinator.testOrCommitLocation(draft, copy.value.weather.undoSet, {
-        availablePlaylists: availablePlaylistNames.value,
-        hasScannedPlaylists: hasScannedPlaylists.value,
-      })
-    } catch (error) {
-      locationEstimateError.value = copy.value.weather.detectionFailed(describeError(error, locale.value))
-    } finally {
-      estimatingLocation.value = false
-    }
+    await rescan(selected, { source: "validate" })
   }
 
   function testWeather(): void {
-    locationEstimateError.value = ""
     coordinator.testOrCommitLocation(draft, copy.value.weather.undoSet, {
       availablePlaylists: availablePlaylistNames.value,
       hasScannedPlaylists: hasScannedPlaylists.value,
@@ -248,8 +267,6 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
   function clearWeatherLocation(): void {
     draft.weather.location.latitude = null
     draft.weather.location.longitude = null
-    locationEstimateMessage.value = ""
-    locationEstimateError.value = ""
     coordinator.resetWeatherState()
     commitChange(copy.value.weather.undoClear)
   }
@@ -338,7 +355,7 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
     cleanupBridgeReady = onNativeBridgeReady((api) => {
       void api.page_ready()
     })
-    void rescan()
+    void rescan(undefined, { source: "init" })
   })
 
   onBeforeUnmount(() => {
@@ -366,22 +383,21 @@ export function useSettingsStore(initialProfile: Profile, initialLocale: Locale,
     closeDialogOpen,
     pageAttention,
     scanStatus,
+    scanAction,
     scanDetail,
+    lastScanFeedback,
     scanStale,
     playlists,
     usablePlaylists,
     availablePlaylistNames,
     hasScannedPlaylists,
-    estimatingLocation,
-    locationEstimateMessage,
-    locationEstimateError,
     registerFlush,
     commitChange,
     undoAction,
     redoAction,
     rescan,
+    detectWallpaperEnginePath,
     chooseWallpaperEngine,
-    estimateCoordinates,
     testWeather,
     saveWeatherAnyway,
     clearWeatherLocation,

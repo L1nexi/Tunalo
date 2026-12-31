@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { FolderOpenIcon, RefreshCwIcon, TriangleAlertIcon } from "@lucide/vue"
+import { CheckIcon, FolderOpenIcon, SearchIcon, TriangleAlertIcon } from "@lucide/vue"
 import { computed, ref } from "vue"
 
-import { createInitialProfile, scanPlaylists } from "@/api/profile"
+import { createInitialProfile, detectWallpaperEngine, scanPlaylists } from "@/api/profile"
 import type { Locale, PlaylistScanResult, Profile } from "@/api/profile"
 import TunaloMark from "@/components/TunaloMark.vue"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useNativeBridge } from "@/nativeBridge"
 import { SETTINGS_COPY } from "../copy"
 import { describeError, describeScanError } from "../errorMessages"
-import { DISTURBANCE_PRESETS } from "../model"
+import { DEFAULT_DISTURBANCE } from "../model"
 
 const props = defineProps<{ initialLocale: Locale }>()
 const emit = defineEmits<{ created: [profile: Profile] }>()
@@ -20,6 +20,7 @@ const emit = defineEmits<{ created: [profile: Profile] }>()
 const copy = computed(() => SETTINGS_COPY[props.initialLocale])
 const path = ref("")
 const scanStatus = ref<"idle" | "loading" | "success" | "empty" | "error">("idle")
+const activeAction = ref<"idle" | "validate" | "detect">("idle")
 const playlists = ref<PlaylistScanResult["playlists"]>([])
 const scanError = ref("")
 const submitError = ref("")
@@ -32,15 +33,23 @@ async function browse(): Promise<void> {
   const selected = await window.pywebview?.api.choose_wallpaper_engine()
   if (!selected) return
   path.value = selected
-  await runScan()
+  await runScan(selected, "validate")
 }
 
-async function runScan(): Promise<void> {
+async function runScan(pathOverride?: string, source: "validate" | "detect" = "validate"): Promise<void> {
+  const target = (pathOverride ?? path.value).trim()
+  if (!target) {
+    scanStatus.value = "error"
+    scanError.value = copy.value.errors.scanCodes.wallpaper_engine_executable_not_found ?? ""
+    activeAction.value = "idle"
+    return
+  }
+  activeAction.value = source
   scanStatus.value = "loading"
   scanError.value = ""
   submitError.value = ""
   try {
-    const result = await scanPlaylists(path.value.trim())
+    const result = await scanPlaylists(target)
     path.value = result.wallpaper_engine_path
     playlists.value = result.playlists
     const usable = result.playlists.filter((item) => item.item_count > 0)
@@ -48,6 +57,24 @@ async function runScan(): Promise<void> {
   } catch (error) {
     scanStatus.value = "error"
     scanError.value = describeScanError(error, props.initialLocale)
+  } finally {
+    activeAction.value = "idle"
+  }
+}
+
+async function runDetect(): Promise<void> {
+  activeAction.value = "detect"
+  scanStatus.value = "loading"
+  scanError.value = ""
+  submitError.value = ""
+  try {
+    const detected = await detectWallpaperEngine()
+    path.value = detected
+    await runScan(detected, "detect")
+  } catch (error) {
+    scanStatus.value = "error"
+    scanError.value = describeScanError(error, props.initialLocale)
+    activeAction.value = "idle"
   }
 }
 
@@ -65,7 +92,7 @@ async function start(): Promise<void> {
       scenes: {},
       evergreen: {},
       matching: { preference_tiers: [] },
-      disturbance: { ...DISTURBANCE_PRESETS.balanced },
+      disturbance: { ...DEFAULT_DISTURBANCE },
       activity: null,
     }
     const created = await createInitialProfile(initial, true)
@@ -93,27 +120,45 @@ async function start(): Promise<void> {
         <p class="text-[13px] leading-relaxed text-muted-foreground">{{ copy.gate.description }}</p>
       </header>
 
-      <div class="flex flex-col gap-2">
+      <div class="flex flex-col gap-2.5">
         <label for="gate-we-path" class="text-sm font-medium">{{ copy.wallpaper.pathLabel }}</label>
-        <div class="flex gap-2">
-          <InputGroup class="min-w-0 flex-1">
-            <InputGroupInput
-              id="gate-we-path"
-              v-model="path"
-              :title="path || undefined"
-              :placeholder="copy.wallpaper.pathPlaceholder"
-            />
-            <InputGroupAddon v-if="hasNativeBridge" align="inline-end">
-              <InputGroupButton :aria-label="copy.wallpaper.chooseFile" @click="browse">
-                <FolderOpenIcon />
-                <span>{{ copy.wallpaper.chooseFile }}</span>
-              </InputGroupButton>
-            </InputGroupAddon>
-          </InputGroup>
-          <Button variant="outline" :disabled="scanStatus === 'loading'" @click="runScan">
-            <Spinner v-if="scanStatus === 'loading'" data-icon="inline-start" />
-            <RefreshCwIcon v-else data-icon="inline-start" />
-            {{ path.trim() ? copy.wallpaper.scan : copy.wallpaper.detect }}
+        <InputGroup>
+          <InputGroupInput
+            id="gate-we-path"
+            v-model="path"
+            :title="path || undefined"
+            :placeholder="copy.wallpaper.pathPlaceholder"
+            @keydown.enter.prevent="runScan()"
+          />
+          <InputGroupAddon v-if="hasNativeBridge" align="inline-end">
+            <InputGroupButton :aria-label="copy.wallpaper.chooseFile" @click="browse">
+              <FolderOpenIcon />
+              <span>{{ copy.wallpaper.chooseFile }}</span>
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            :disabled="scanStatus === 'loading'"
+            @click="runDetect"
+          >
+            <Spinner v-if="activeAction === 'detect'" data-icon="inline-start" />
+            <SearchIcon v-else data-icon="inline-start" />
+            {{ copy.wallpaper.detect }}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            :disabled="!path.trim() || scanStatus === 'loading'"
+            @click="runScan()"
+          >
+            <Spinner v-if="activeAction === 'validate'" data-icon="inline-start" />
+            <CheckIcon v-else data-icon="inline-start" />
+            {{ copy.wallpaper.validate }}
           </Button>
         </div>
       </div>

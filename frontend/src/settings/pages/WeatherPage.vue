@@ -2,8 +2,6 @@
 import {
   CheckCircle2Icon,
   CircleXIcon,
-  ExternalLinkIcon,
-  MapPinSearchIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
 } from "@lucide/vue"
@@ -12,7 +10,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { Button } from "@/components/ui/button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
-import { cn } from "@/lib/utils"
+import InfoHint from "../components/InfoHint.vue"
 import SettingsGroup from "../components/SettingsGroup.vue"
 import SettingsRow from "../components/SettingsRow.vue"
 import { isLocationEmpty, isLocationPartial, isValidLatitude, isValidLongitude, parseNumberInput } from "../model"
@@ -23,12 +21,8 @@ const {
   locale,
   copy,
   weatherState,
-  estimatingLocation,
-  locationEstimateMessage,
-  locationEstimateError,
   registerFlush,
   commitChange,
-  estimateCoordinates,
   testWeather,
   saveWeatherAnyway,
   clearWeatherLocation,
@@ -54,6 +48,9 @@ const lonOutOfRange = computed(() => lonValue.value !== null && !isValidLongitud
 const partial = computed(() => isLocationPartial({ latitude: latValue.value, longitude: lonValue.value }))
 const empty = computed(() => isLocationEmpty({ latitude: latValue.value, longitude: lonValue.value }))
 const canTest = computed(() => !empty.value && !partial.value && !latOutOfRange.value && !lonOutOfRange.value)
+const showStatusRow = computed(
+  () => latOutOfRange.value || lonOutOfRange.value || partial.value || weatherState.value.status !== "idle",
+)
 
 const verifiedAtText = computed(() => {
   if (!weatherState.value.testedAt) return ""
@@ -70,9 +67,6 @@ function syncAndCommit(): void {
     draft.weather.location.latitude !== nextLat || draft.weather.location.longitude !== nextLon
   draft.weather.location.latitude = nextLat
   draft.weather.location.longitude = nextLon
-  if (changed) {
-    locationEstimateError.value = ""
-  }
   if (!changed && weatherState.value.status !== "rejected" && weatherState.value.status !== "unreachable") {
     return
   }
@@ -90,6 +84,10 @@ onBeforeUnmount(unregisterFlush)
 <template>
   <div class="flex flex-col gap-4">
     <SettingsGroup :title="copy.weather.cardTitle">
+      <template #title-meta>
+        <InfoHint :text="copy.weather.infoHint" :label="copy.weather.infoAria" />
+      </template>
+
       <template #action>
         <Button
           id="weather-test-button"
@@ -101,40 +99,11 @@ onBeforeUnmount(unregisterFlush)
           :title="copy.weather.testAria"
           @click="testWeather"
         >
-          <RefreshCwIcon :class="cn(weatherState.status === 'validating' && 'animate-spin')" />
+          <RefreshCwIcon />
         </Button>
       </template>
 
-      <SettingsRow
-        :title="copy.weather.estimateTitle"
-        :description="copy.weather.estimateDescription"
-      >
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          :disabled="estimatingLocation"
-          @click="estimateCoordinates"
-        >
-          <Spinner v-if="estimatingLocation" data-icon="inline-start" />
-          <MapPinSearchIcon v-else data-icon="inline-start" />
-          {{ estimatingLocation ? copy.weather.estimating : copy.weather.estimate }}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          @click="openExternal('https://www.openstreetmap.org')"
-        >
-          <ExternalLinkIcon data-icon="inline-start" />
-          {{ copy.weather.openMap }}
-        </Button>
-      </SettingsRow>
-
-      <SettingsRow
-        :title="copy.weather.coordinatesTitle"
-        :description="copy.weather.coordinatesDescription"
-      >
+      <SettingsRow :title="copy.weather.coordinatesTitle">
         <div class="flex flex-wrap items-center gap-2">
           <InputGroup class="h-8 w-36">
             <InputGroupAddon class="text-xs text-muted-foreground">
@@ -178,12 +147,7 @@ onBeforeUnmount(unregisterFlush)
         </div>
       </SettingsRow>
 
-      <div class="flex flex-col gap-2 px-4 py-3 text-xs" role="status">
-        <p v-if="locationEstimateError" class="flex items-center gap-2 text-destructive">
-          <CircleXIcon class="size-4 shrink-0" />
-          <span>{{ locationEstimateError }}</span>
-        </p>
-
+      <div v-if="showStatusRow" class="flex flex-col gap-2 px-4 py-3 text-xs" role="status">
         <p v-if="latOutOfRange" class="flex items-center gap-2 text-destructive">
           <CircleXIcon class="size-4 shrink-0" />
           <span>{{ copy.weather.invalidLatitude }}</span>
@@ -198,7 +162,7 @@ onBeforeUnmount(unregisterFlush)
         </p>
         <p v-else-if="weatherState.status === 'validating'" class="flex items-center gap-2 text-muted-foreground">
           <Spinner class="size-4 shrink-0" />
-          <span>{{ locationEstimateMessage || copy.weather.validating }}</span>
+          <span>{{ copy.weather.validating }}</span>
         </p>
         <div v-else-if="weatherState.status === 'valid'" class="flex flex-wrap items-center justify-between gap-2">
           <span class="flex items-center gap-2 text-foreground">
@@ -228,12 +192,6 @@ onBeforeUnmount(unregisterFlush)
         <p v-else-if="weatherState.status === 'unverified'" class="flex items-center gap-2 text-warning">
           <TriangleAlertIcon class="size-4 shrink-0" />
           <span>{{ copy.weather.savedUnverified }}</span>
-        </p>
-        <p v-else-if="empty" class="text-muted-foreground">
-          {{ copy.weather.emptyHint }}
-        </p>
-        <p v-else class="text-muted-foreground">
-          {{ copy.weather.configuredHint }}
         </p>
       </div>
     </SettingsGroup>

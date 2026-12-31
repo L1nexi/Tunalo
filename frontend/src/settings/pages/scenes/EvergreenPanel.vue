@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount } from "vue"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { cn } from "@/lib/utils"
 import PlaylistCombobox from "../../components/PlaylistCombobox.vue"
@@ -141,7 +141,7 @@ const slices = computed(() => {
     <div v-if="entries.length > 0" class="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span :class="cn('font-medium tabular-nums', overLimit ? 'text-destructive' : 'text-foreground')">
-          {{ copy.scenes.evergreen.summary(totalPercent, remainingPercent) }}
+          {{ copy.scenes.evergreen.summary(totalPercent) }}
         </span>
         <span v-if="remainingPercent > 0 && !overLimit" class="text-muted-foreground tabular-nums">
           {{ copy.scenes.evergreen.remainingLabel(remainingPercent) }}
@@ -160,7 +160,7 @@ const slices = computed(() => {
       <div v-if="overLimit" class="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
         <span class="flex items-center gap-1.5 text-destructive" role="alert">
           <TriangleAlertIcon class="size-3.5 shrink-0" />
-          {{ copy.scenes.evergreen.exceeds(totalPercent) }}
+          {{ copy.scenes.evergreen.exceeds }}
         </span>
         <Button type="button" variant="outline" size="xs" @click="scaleTo100">
           {{ copy.scenes.evergreen.scaleTo100 }}
@@ -176,16 +176,7 @@ const slices = computed(() => {
     <Empty v-if="!entries.length" class="bg-card py-12">
       <EmptyHeader>
         <EmptyTitle class="text-sm">{{ copy.scenes.evergreen.emptyTitle }}</EmptyTitle>
-        <EmptyDescription class="max-w-sm text-xs">
-          {{ copy.scenes.evergreen.emptyDescription }}
-        </EmptyDescription>
       </EmptyHeader>
-      <EmptyContent v-if="canAdd">
-        <Button type="button" variant="outline" size="sm" @click="addEntry">
-          <PlusIcon data-icon="inline-start" />
-          {{ copy.scenes.evergreen.add }}
-        </Button>
-      </EmptyContent>
     </Empty>
 
     <SettingsGroup v-else>

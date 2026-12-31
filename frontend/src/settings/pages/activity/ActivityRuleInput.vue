@@ -67,52 +67,54 @@ function clearAll(): void {
 
 <template>
   <div class="flex flex-col gap-2.5 px-4 py-3.5">
-    <div class="flex items-center justify-between gap-2">
-      <label :for="id" class="text-xs font-medium text-muted-foreground">{{ label }}</label>
-      <Button
-        v-if="values.length > 0"
-        type="button"
-        variant="ghost"
-        size="xs"
-        class="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
-        @click="clearAll"
-      >
-        {{ clearLabel }}
-      </Button>
-    </div>
-
-    <InputGroup class="h-8">
-      <InputGroupInput
-        :id="id"
-        v-model="input"
-        class="text-sm"
-        :placeholder="placeholder"
-        :aria-invalid="errorKind !== null || undefined"
-        @input="errorKind = null"
-        @keydown.enter="(event: KeyboardEvent) => { if (!event.isComposing) { event.preventDefault(); addValue() } }"
-      />
-      <InputGroupAddon align="inline-end">
-        <InputGroupButton
+    <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div class="flex min-w-0 items-center gap-2">
+        <label :for="id" class="text-sm font-medium text-card-foreground">{{ label }}</label>
+        <Button
+          v-if="values.length > 0"
+          type="button"
+          variant="ghost"
           size="xs"
-          :disabled="!input.trim()"
-          :aria-label="addLabel"
-          @click="addValue"
+          class="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
+          @click="clearAll"
         >
-          <PlusIcon class="size-3.5" />
-          <span>{{ addLabel }}</span>
-        </InputGroupButton>
-      </InputGroupAddon>
-    </InputGroup>
+          {{ clearLabel }}
+        </Button>
+      </div>
+
+      <InputGroup class="h-8 w-full shrink-0 sm:w-72">
+        <InputGroupInput
+          :id="id"
+          v-model="input"
+          class="text-sm"
+          :placeholder="placeholder"
+          :aria-invalid="errorKind !== null || undefined"
+          @input="errorKind = null"
+          @keydown.enter="(event: KeyboardEvent) => { if (!event.isComposing) { event.preventDefault(); addValue() } }"
+        />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            size="xs"
+            :disabled="!input.trim()"
+            :aria-label="addLabel"
+            @click="addValue"
+          >
+            <PlusIcon class="size-3.5" />
+            <span>{{ addLabel }}</span>
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+    </div>
 
     <p
       v-if="errorKind"
-      :class="errorKind === 'conflict' ? 'text-[11px] text-destructive' : 'text-[11px] text-warning'"
+      :class="errorKind === 'conflict' ? 'text-xs text-destructive' : 'text-xs text-warning'"
       role="status"
     >
       {{ errorKind === "conflict" ? conflictHint : duplicateHint }}
     </p>
 
-    <div v-if="values.length > 0" class="flex flex-wrap gap-1.5 pt-0.5">
+    <div v-if="values.length > 0" class="flex flex-wrap gap-1.5">
       <Badge
         v-for="(value, index) in values"
         :key="value"

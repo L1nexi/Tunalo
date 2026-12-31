@@ -65,9 +65,9 @@ test("unbound scene does not block unrelated saves, Ctrl+S flushes evergreen sha
 
   // Discrete valid change on another page still commits immediately
   await page.getByRole("button", { name: "调度风格" }).click()
-  await page.locator("#disturbance-preset").click()
-  await page.getByRole("option", { name: "安静" }).click()
-  await expect.poll(() => api.getCommitted().disturbance.cycle_interval_minutes).toBe(30)
+  await page.getByRole("button", { name: "选择基础轮换间隔常用值" }).click()
+  await page.getByRole("menuitem", { name: "60 分钟（1 小时）" }).click()
+  await expect.poll(() => api.getCommitted().disturbance.cycle_interval_minutes).toBe(60)
 
   // Dirty unbound scene triggers close confirmation
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("tunalo:native-close-request")))

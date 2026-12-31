@@ -51,10 +51,7 @@ function setTheme(value: unknown): void {
 <template>
   <div class="flex flex-col gap-6">
     <SettingsGroup :title="copy.general.groupTitle">
-      <SettingsRow
-        :title="copy.general.language"
-        :description="copy.general.languageDescription"
-      >
+      <SettingsRow :title="copy.general.language">
         <Select :model-value="locale" @update:model-value="setLanguage">
           <SelectTrigger
             id="general-language"
@@ -73,10 +70,7 @@ function setTheme(value: unknown): void {
         </Select>
       </SettingsRow>
 
-      <SettingsRow
-        :title="copy.general.appearance"
-        :description="copy.general.appearanceDescription"
-      >
+      <SettingsRow :title="copy.general.appearance">
         <ToggleGroup
           type="single"
           size="sm"

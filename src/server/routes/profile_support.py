@@ -4,11 +4,10 @@ import json
 import logging
 
 import bottle
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.runtime.we_config import WEConfigProber, WEConfigReadError
 from core.runtime.we_path import detect_wallpaper_engine_path, validate_wallpaper_engine_path
-from integrations.ip_location import LocationDetectionUnavailable, detect_city_location
 
 logger = logging.getLogger("Tunalo.API")
 
@@ -16,32 +15,19 @@ logger = logging.getLogger("Tunalo.API")
 class PlaylistScanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    wallpaper_engine_path: str = ""
+    wallpaper_engine_path: str = Field(min_length=1)
 
 
 def register_profile_support_routes(app: bottle.Bottle) -> None:
-    @app.post("/api/location-estimates")
-    def api_detect_setup_location():
+    @app.post("/api/wallpaper-engine/detections")
+    def api_detect_wallpaper_engine():
         bottle.response.content_type = "application/json; charset=utf-8"
-        logger.debug("Location estimate started")
-        try:
-            location = detect_city_location()
-        except LocationDetectionUnavailable as exc:
-            logger.warning("Location estimate unavailable: reason=%s http_status=%s", exc.reason, exc.http_status)
-            bottle.response.status = 503
-            payload: dict[str, object] = {"error": "location_detection_unavailable", "reason": exc.reason}
-            if exc.http_status is not None:
-                payload["http_status"] = exc.http_status
-            return payload
-        logger.debug("Location estimate succeeded")
-        bottle.response.status = 201
-        location_payload: dict[str, object] = {
-            "latitude": location.latitude,
-            "longitude": location.longitude,
-        }
-        if location.city is not None:
-            location_payload["city"] = location.city
-        return {"location": location_payload}
+        executable = detect_wallpaper_engine_path()
+        if executable is None:
+            bottle.response.status = 404
+            return {"error": "wallpaper_engine_executable_not_found"}
+        bottle.response.status = 200
+        return {"wallpaper_engine_path": executable}
 
     @app.post("/api/wallpaper-engine/playlist-scans")
     def api_scan_wallpaper_engine_playlists():
@@ -66,11 +52,7 @@ def register_profile_support_routes(app: bottle.Bottle) -> None:
                 "issues": issues,
             }
 
-        executable = (
-            validate_wallpaper_engine_path(scan_request.wallpaper_engine_path)
-            if scan_request.wallpaper_engine_path
-            else detect_wallpaper_engine_path()
-        )
+        executable = validate_wallpaper_engine_path(scan_request.wallpaper_engine_path)
         if executable is None:
             bottle.response.status = 404
             return {"error": "wallpaper_engine_executable_not_found"}

@@ -51,7 +51,6 @@ export async function mockTunaloApi(
     playlists?: Array<{ name: string; item_count: number }>
     onPut?: (profile: Profile, query: URLSearchParams) => { status: number; body: unknown } | null
     weatherValidation?: () => { status: number; body: unknown }
-    locationEstimate?: () => { status: number; body: unknown }
   } = {},
 ): Promise<MockApiController> {
   let committed: Profile | null = options.initialProfile === undefined
@@ -96,12 +95,25 @@ export async function mockTunaloApi(
     }
   })
 
+  await page.route("**/api/wallpaper-engine/detections", async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: { wallpaper_engine_path: baseProfile.wallpaper_engine_path },
+    })
+  })
+
   await page.route("**/api/wallpaper-engine/playlist-scans", async (route) => {
     const body = route.request().postDataJSON() as { wallpaper_engine_path?: string }
-    const wePath = body.wallpaper_engine_path || baseProfile.wallpaper_engine_path
+    if (!body.wallpaper_engine_path?.trim()) {
+      await route.fulfill({
+        status: 422,
+        json: { error: "invalid_wallpaper_engine_request" },
+      })
+      return
+    }
     await route.fulfill({
       status: 201,
-      json: { wallpaper_engine_path: wePath, playlists },
+      json: { wallpaper_engine_path: body.wallpaper_engine_path, playlists },
     })
   })
 
@@ -112,18 +124,6 @@ export async function mockTunaloApi(
       return
     }
     await route.fulfill({ status: 200, json: { status: "valid", weather: { type: "light_rain" } } })
-  })
-
-  await page.route("**/api/location-estimates", async (route) => {
-    const custom = options.locationEstimate?.()
-    if (custom) {
-      await route.fulfill({ status: custom.status, json: custom.body })
-      return
-    }
-    await route.fulfill({
-      status: 201,
-      json: { location: { latitude: 31.2304, longitude: 121.4737, city: "Shanghai" } },
-    })
   })
 
   return {
