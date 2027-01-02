@@ -1,224 +1,197 @@
 from __future__ import annotations
 
-import threading
-from collections.abc import Iterator
-from concurrent.futures import Future
-from queue import Queue
+from collections.abc import Callable
 
 import pytest
 import requests
 
 from configurations.runtime_models import WeatherEvaluatorConfig
-from core.evaluators.weather import WeatherEvaluator
-from core.models.context import Context
-from core.models.selection import Weather
 from core.models.weather import WeatherType
 from core.sensors.weather import WeatherSensor
-from integrations.openmeteo import classify_weather_code
+from integrations.openmeteo import InvalidLocation, WeatherObservation, WeatherUnavailable
 
 
-class _Response:
-    status_code = 200
-
-    @staticmethod
-    def json() -> dict[str, object]:
-        return {
-            "current": {"weather_code": 0},
-        }
+def _config(**overrides: float | None) -> WeatherEvaluatorConfig:
+    return WeatherEvaluatorConfig(lat=31.0, lon=121.0, **overrides)
 
 
-type WeatherRequest = tuple[Future[_Response], threading.Thread]
+def _sync_runner(task: Callable[[], None]) -> None:
+    task()
 
 
-@pytest.fixture
-def weather_requests(monkeypatch: pytest.MonkeyPatch) -> Iterator[Queue[WeatherRequest]]:
-    pending: Queue[WeatherRequest] = Queue()
-    active: list[WeatherRequest] = []
+class ManualRunner:
+    def __init__(self) -> None:
+        self.tasks: list[Callable[[], None]] = []
 
-    def request(*args: object, **kwargs: object) -> _Response:
-        reply: Future[_Response] = Future()
-        worker = threading.current_thread()
-        active.append((reply, worker))
-        pending.put((reply, worker))
-        return reply.result(timeout=5)
+    def __call__(self, task: Callable[[], None]) -> None:
+        self.tasks.append(task)
 
-    monkeypatch.setattr("integrations.openmeteo.requests.get", request)
-    yield pending
-    for reply, worker in active:
-        if not reply.done():
-            reply.set_exception(requests.Timeout("unfinished test request"))
-        worker.join(timeout=5)
-        assert not worker.is_alive()
+    def run_next(self) -> None:
+        self.tasks.pop(0)()
 
 
-def respond_weather(pending: Queue[WeatherRequest], response: _Response | Exception) -> None:
-    reply, worker = pending.get(timeout=1)
-    if isinstance(response, Exception):
-        reply.set_exception(response)
-    else:
-        reply.set_result(response)
-    worker.join(timeout=1)
-    assert not worker.is_alive()
+def test_first_weather_failure_still_exposes_source_without_a_success_time() -> None:
+    def fail(lat: float, lon: float, *, timeout: float = 10.0) -> WeatherObservation:
+        raise WeatherUnavailable("offline", reason="timeout")
 
-
-def _config() -> WeatherEvaluatorConfig:
-    return WeatherEvaluatorConfig(lat=31.0, lon=121.0)
-
-
-@pytest.mark.parametrize(
-    "code, weather_type",
-    [
-        (0, WeatherType.CLEAR),
-        (1, WeatherType.MAINLY_CLEAR),
-        (2, WeatherType.PARTLY_CLOUDY),
-        (3, WeatherType.OVERCAST),
-        (45, WeatherType.FOG),
-        (51, WeatherType.LIGHT_DRIZZLE),
-        (55, WeatherType.DENSE_DRIZZLE),
-        (57, WeatherType.DENSE_FREEZING_DRIZZLE),
-        (63, WeatherType.RAIN),
-        (67, WeatherType.HEAVY_FREEZING_RAIN),
-        (71, WeatherType.LIGHT_SNOW),
-        (75, WeatherType.HEAVY_SNOW),
-        (77, WeatherType.SNOW_GRAINS),
-        (82, WeatherType.VIOLENT_RAIN_SHOWER),
-        (86, WeatherType.HEAVY_SNOW_SHOWER),
-        (95, WeatherType.THUNDERSTORM),
-        (96, WeatherType.THUNDERSTORM_WITH_HAIL),
-        (97, WeatherType.STRONG_THUNDERSTORM),
-        (99, WeatherType.STRONG_THUNDERSTORM_WITH_HAIL),
-        (999, WeatherType.UNKNOWN),
-    ],
-)
-def test_wmo_codes_are_classified_into_provider_independent_weather_types(code: int, weather_type: WeatherType) -> None:
-    assert classify_weather_code(code) is weather_type
-
-
-def test_first_weather_failure_still_exposes_source_without_a_success_time(weather_requests: Queue[WeatherRequest]) -> None:
-    sensor = WeatherSensor(_config())
-    source = sensor.collect().source_fingerprint
-    assert source
-
-    respond_weather(weather_requests, requests.Timeout("fixture timeout"))
-
+    sensor = WeatherSensor(_config(), fetcher=fail, run_background=_sync_runner)
     current = sensor.collect()
-    assert (current.source_fingerprint, current.last_success_at) == (source, None)
+    assert current.source_fingerprint
+    assert current.last_success_at is None
 
 
-def test_weather_success_is_timestamped_when_the_request_completes(monkeypatch: pytest.MonkeyPatch, weather_requests: Queue[WeatherRequest]) -> None:
-    clock = [1000.0]
-    monkeypatch.setattr("core.sensors.weather.time.time", lambda: clock[0])
-    sensor = WeatherSensor(_config())
+def test_weather_success_is_timestamped_when_the_request_completes() -> None:
+    now = [1000.0]
+    runner = ManualRunner()
+
+    def succeed(lat: float, lon: float, *, timeout: float = 10.0) -> WeatherObservation:
+        return WeatherObservation(code=0, type=WeatherType.CLEAR)
+
+    sensor = WeatherSensor(_config(), clock=lambda: now[0], fetcher=succeed, run_background=runner)
     source = sensor.collect().source_fingerprint
+    assert sensor.collect().last_success_at is None
+    assert len(runner.tasks) == 1
 
-    clock[0] = 1010.0
-    respond_weather(weather_requests, _Response())
+    now[0] = 1010.0
+    runner.run_next()
 
     current = sensor.collect()
     assert (current.type, current.last_success_at, current.source_fingerprint) == (WeatherType.CLEAR, 1010.0, source)
 
 
-def test_same_source_configuration_update_preserves_cached_weather(monkeypatch: pytest.MonkeyPatch, weather_requests: Queue[WeatherRequest]) -> None:
-    monkeypatch.setattr("core.sensors.weather.time.time", lambda: 1000.0)
+def test_same_source_configuration_update_preserves_cached_weather_without_refetch() -> None:
+    calls: list[tuple[float, float]] = []
+
+    def succeed(lat: float, lon: float, *, timeout: float = 10.0) -> WeatherObservation:
+        calls.append((lat, lon))
+        return WeatherObservation(code=0, type=WeatherType.CLEAR)
+
     config = _config()
-    sensor = WeatherSensor(config)
-    sensor.collect()
-    respond_weather(weather_requests, _Response())
+    sensor = WeatherSensor(config, clock=lambda: 1000.0, fetcher=succeed, run_background=_sync_runner)
     original = sensor.collect()
 
-    replacement = WeatherSensor(config.model_copy(update={"fetch_interval": 900.0}))
+    replacement = WeatherSensor(
+        config.model_copy(update={"fetch_interval": 900.0}),
+        clock=lambda: 1000.0,
+        fetcher=succeed,
+        run_background=_sync_runner,
+    )
     replacement.import_state(sensor.export_state())
     assert replacement.collect() == original
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("changes", [{"lat": 32.0}, {"lon": 122.0}])
-def test_new_weather_source_does_not_inherit_previous_success(
-    monkeypatch: pytest.MonkeyPatch, weather_requests: Queue[WeatherRequest], changes: dict[str, float]
-) -> None:
-    monkeypatch.setattr("core.sensors.weather.time.time", lambda: 1000.0)
+def test_new_weather_source_does_not_inherit_previous_success(changes: dict[str, float]) -> None:
     config = _config()
-    sensor = WeatherSensor(config)
-    sensor.collect()
-    respond_weather(weather_requests, _Response())
+    sensor = WeatherSensor(
+        config,
+        clock=lambda: 1000.0,
+        fetcher=lambda *_a, **_k: WeatherObservation(code=0, type=WeatherType.CLEAR),
+        run_background=_sync_runner,
+    )
     original = sensor.collect()
 
-    replacement = WeatherSensor(config.model_copy(update=changes))
+    replacement = WeatherSensor(
+        config.model_copy(update=changes),
+        clock=lambda: 1000.0,
+        fetcher=lambda *_a, **_k: (_ for _ in ()).throw(WeatherUnavailable("offline", reason="timeout")),
+        run_background=_sync_runner,
+    )
     replacement.import_state(sensor.export_state())
-    replacement.collect()
-    respond_weather(weather_requests, requests.Timeout("fixture timeout"))
-
     current = replacement.collect()
     assert current.source_fingerprint != original.source_fingerprint
     assert current.last_success_at is None
 
 
 @pytest.mark.parametrize("latitude", [31.0, 32.0])
-def test_late_weather_request_cannot_update_a_replacement(
-    monkeypatch: pytest.MonkeyPatch, weather_requests: Queue[WeatherRequest], latitude: float
-) -> None:
-    monkeypatch.setattr("core.sensors.weather.time.time", lambda: 1000.0)
-    sensor = WeatherSensor(_config())
+def test_late_weather_request_cannot_update_a_replacement(latitude: float) -> None:
+    old_runner = ManualRunner()
+    new_runner = ManualRunner()
+
+    sensor = WeatherSensor(
+        _config(),
+        clock=lambda: 1000.0,
+        fetcher=lambda *_a, **_k: WeatherObservation(code=0, type=WeatherType.CLEAR),
+        run_background=old_runner,
+    )
     sensor.collect()
-    old_reply, old_worker = weather_requests.get(timeout=1)
-    replacement = WeatherSensor(_config().model_copy(update={"lat": latitude}))
+    replacement = WeatherSensor(
+        _config().model_copy(update={"lat": latitude}),
+        clock=lambda: 1000.0,
+        fetcher=lambda *_a, **_k: (_ for _ in ()).throw(WeatherUnavailable("offline", reason="timeout")),
+        run_background=new_runner,
+    )
     replacement.import_state(sensor.export_state())
     replacement.collect()
-    new_reply, new_worker = weather_requests.get(timeout=1)
 
-    old_reply.set_result(_Response())
-    old_worker.join(timeout=1)
+    old_runner.run_next()
+    new_runner.run_next()
 
     assert sensor.collect().last_success_at == 1000.0
     assert replacement.collect().last_success_at is None
-    new_reply.set_exception(requests.Timeout("fixture timeout"))
-    new_worker.join(timeout=1)
 
 
-def test_weather_sensor_construction_makes_no_request(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_weather_sensor_construction_makes_no_request() -> None:
     calls: list[int] = []
-    monkeypatch.setattr("integrations.openmeteo.requests.get", lambda *_args, **_kwargs: calls.append(1))
-
-    WeatherSensor(_config())
-
+    WeatherSensor(
+        _config(),
+        fetcher=lambda *_a, **_k: calls.append(1) or WeatherObservation(code=0, type=WeatherType.CLEAR),
+        run_background=_sync_runner,
+    )
     assert calls == []
 
 
-def test_weather_sensor_warning_identifies_timeout_without_exposing_request(
-    weather_requests: Queue[WeatherRequest], caplog: pytest.LogCaptureFixture
-) -> None:
-    sensor = WeatherSensor(_config())
-
+def test_weather_sensor_warning_identifies_timeout_without_exposing_request(caplog: pytest.LogCaptureFixture) -> None:
+    sensor = WeatherSensor(
+        _config(),
+        fetcher=lambda *_a, **_k: (_ for _ in ()).throw(WeatherUnavailable("appid=fake-secret", reason="timeout")),
+        run_background=_sync_runner,
+    )
     sensor.collect()
-    respond_weather(weather_requests, requests.Timeout("request URL contained appid=fake-secret"))
 
     warnings = [record.message for record in caplog.records if record.name == "Tunalo.Sensor"]
     assert any("reason=timeout" in message for message in warnings)
     assert all("fake-secret" not in message for message in warnings)
 
 
-def test_failed_weather_refresh_keeps_cached_semantic_evidence(monkeypatch: pytest.MonkeyPatch, weather_requests: Queue[WeatherRequest]) -> None:
-    clock = [1000.0]
-    monkeypatch.setattr("core.sensors.weather.time.time", lambda: clock[0])
-
-    class RainResponse(_Response):
-        @staticmethod
-        def json() -> dict[str, object]:
-            return {"current": {"weather_code": 82}}
-
-    sensor = WeatherSensor(_config())
-    sensor.collect()
-    clock[0] = 1010.0
-    respond_weather(weather_requests, RainResponse())
-    cached = sensor.collect()
-    cached_signal = WeatherEvaluator(_config()).evaluate(Context(weather=cached)).signal_for(Weather.RAIN)
-    assert cached_signal.fit == 1.0
-    assert cached_signal.claim > 0.0
-
-    clock[0] = 10000.0
-    assert sensor.collect() == cached
-    respond_weather(weather_requests, requests.Timeout("fixture timeout"))
-    current = sensor.collect()
-    assert (current.last_success_at, WeatherEvaluator(_config()).evaluate(Context(weather=current)).signal_for(Weather.RAIN)) == (
-        1010.0,
-        cached_signal,
+def test_weather_sensor_handles_rejected_and_unexpected_errors(caplog: pytest.LogCaptureFixture) -> None:
+    rejected = WeatherSensor(
+        _config(),
+        fetcher=lambda *_a, **_k: (_ for _ in ()).throw(InvalidLocation("bad location")),
+        run_background=_sync_runner,
     )
+    assert rejected.collect().last_success_at is None
+
+    unexpected = WeatherSensor(
+        _config(),
+        fetcher=lambda *_a, **_k: (_ for _ in ()).throw(requests.Timeout("boom")),
+        run_background=_sync_runner,
+    )
+    assert unexpected.collect().last_success_at is None
+
+    warnings = [record.message for record in caplog.records if record.name == "Tunalo.Sensor"]
+    assert any("reason=weather_location_invalid" in message for message in warnings)
+    assert any("reason=unexpected_error exception_type=Timeout" in message for message in warnings)
+
+
+def test_failed_weather_refresh_keeps_cached_weather_data() -> None:
+    now = [1000.0]
+    outcomes: list[WeatherObservation | Exception] = [
+        WeatherObservation(code=82, type=WeatherType.VIOLENT_RAIN_SHOWER),
+        WeatherUnavailable("offline", reason="timeout"),
+    ]
+
+    def fetch(lat: float, lon: float, *, timeout: float = 10.0) -> WeatherObservation:
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    sensor = WeatherSensor(_config(), clock=lambda: now[0], fetcher=fetch, run_background=_sync_runner)
+    cached = sensor.collect()
+    assert cached.type is WeatherType.VIOLENT_RAIN_SHOWER
+    assert cached.last_success_at == 1000.0
+
+    now[0] = 10000.0
+    assert sensor.collect() == cached

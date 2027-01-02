@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from configurations.profile import ActivityProfile, Profile
 from configurations.runtime_models import (
     ActivityEvaluatorConfig,
@@ -20,9 +18,8 @@ from core.models.situation import Situation
 
 class ProfileCompiler:
     @classmethod
-    def compile(cls, profile: Profile, *, playlist_item_counts: Mapping[str, int] | None = None) -> SchedulerConfig:
+    def compile(cls, profile: Profile) -> SchedulerConfig:
         """Compile a validated Profile into product parameters and runtime inputs."""
-        item_counts = playlist_item_counts if playlist_item_counts is not None else {}
         location = profile.weather.location
         disturbance = profile.disturbance
         return SchedulerConfig(
@@ -37,7 +34,6 @@ class ProfileCompiler:
                         weather=scene.situation.weather,
                         activity=scene.situation.activity,
                     ),
-                    item_count=item_counts.get(scene.playlist, 0),
                 )
                 for scene_id, scene in profile.scenes.items()
             },
@@ -45,7 +41,6 @@ class ProfileCompiler:
                 evergreen_id: EvergreenConfig(
                     playlist=entry.playlist,
                     share=entry.share,
-                    item_count=item_counts.get(entry.playlist, 0),
                 )
                 for evergreen_id, entry in profile.evergreen.items()
             },
@@ -81,8 +76,4 @@ class ProfileCompiler:
             ("title", "work", activity.work_title_keywords),
             ("title", "leisure", activity.leisure_title_keywords),
         )
-        return [
-            ActivityMatcherConfig(source=source, match="exact" if source == "process" else "contains", pattern=pattern, tag=tag)
-            for source, tag, patterns in groups
-            for pattern in patterns
-        ]
+        return [ActivityMatcherConfig(source=source, pattern=pattern, tag=tag) for source, tag, patterns in groups for pattern in patterns]

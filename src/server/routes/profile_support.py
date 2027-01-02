@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 
 import bottle
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.runtime.we_config import WEConfigProber, WEConfigReadError
 from core.runtime.we_path import detect_wallpaper_engine_path, validate_wallpaper_engine_path
+from server.routes.common import is_json_content_type, read_json_object, request_validation_issues
 
 logger = logging.getLogger("Tunalo.API")
 
@@ -18,11 +20,17 @@ class PlaylistScanRequest(BaseModel):
     wallpaper_engine_path: str = Field(min_length=1)
 
 
-def register_profile_support_routes(app: bottle.Bottle) -> None:
+def register_profile_support_routes(
+    app: bottle.Bottle,
+    *,
+    detect_we_path: Callable[[], str | None] = detect_wallpaper_engine_path,
+    validate_we_path: Callable[[str], str | None] = validate_wallpaper_engine_path,
+    prober_factory: Callable[[str], WEConfigProber] = WEConfigProber,
+) -> None:
     @app.post("/api/wallpaper-engine/detections")
     def api_detect_wallpaper_engine():
         bottle.response.content_type = "application/json; charset=utf-8"
-        executable = detect_wallpaper_engine_path()
+        executable = detect_we_path()
         if executable is None:
             bottle.response.status = 404
             return {"error": "wallpaper_engine_executable_not_found"}
@@ -32,33 +40,26 @@ def register_profile_support_routes(app: bottle.Bottle) -> None:
     @app.post("/api/wallpaper-engine/playlist-scans")
     def api_scan_wallpaper_engine_playlists():
         bottle.response.content_type = "application/json; charset=utf-8"
-        if bottle.request.content_type != "application/json":
+        if not is_json_content_type(bottle.request.content_type):
             bottle.response.status = 415
             return {"error": "unsupported_media_type"}
 
         try:
-            payload = json.loads(bottle.request.body.read())
-            if not isinstance(payload, dict):
-                raise TypeError("request body must be a JSON object")
-            scan_request = PlaylistScanRequest.model_validate(payload)
+            scan_request = PlaylistScanRequest.model_validate(read_json_object())
         except (ValidationError, ValueError, TypeError) as exc:
             bottle.response.status = 400 if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)) else 422
-            if isinstance(exc, ValidationError):
-                issues = [{"path": list(issue["loc"]), "code": issue["type"], "message": issue["msg"]} for issue in exc.errors()]
-            else:
-                issues = [{"path": [], "code": "json_type", "message": str(exc)}]
             return {
                 "error": "invalid_wallpaper_engine_request",
-                "issues": issues,
+                "issues": request_validation_issues(exc),
             }
 
-        executable = validate_wallpaper_engine_path(scan_request.wallpaper_engine_path)
+        executable = validate_we_path(scan_request.wallpaper_engine_path)
         if executable is None:
             bottle.response.status = 404
             return {"error": "wallpaper_engine_executable_not_found"}
 
         try:
-            prober = WEConfigProber(executable)
+            prober = prober_factory(executable)
             playlist_names = list(dict.fromkeys(prober.scan_playlist_names()))
             item_counts = prober.probe_item_counts()
         except WEConfigReadError as exc:

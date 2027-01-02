@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import logging
-import os
-import subprocess
-import sys
-from types import SimpleNamespace
+from functools import partial
 
 import pytest
 
@@ -92,52 +89,50 @@ def test_show_reports_focus_failure_without_starting_duplicate(caplog):
 
 
 @pytest.mark.parametrize("state", ["normal", "maximized", "minimized", "minimized_from_maximized"])
-def test_show_focuses_window_owned_by_settings_child_process(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
-    child = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(10)"],
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
+def test_show_focuses_window_owned_by_settings_child_process(state: str) -> None:
+    child_pid = 9001
 
     class WindowsBoundary:
-        def __init__(self):
+        def __init__(self) -> None:
             self.foreground_windows: list[int] = []
             self.state = state
 
-        def EnumWindows(self, callback, _param):
+        def EnumWindows(self, callback, _param) -> None:
             callback(101, 0)
 
-        def GetWindowThreadProcessId(self, _window, owner_process):
-            owner_process._obj.value = child.pid
+        def GetWindowThreadProcessId(self, _window, owner_process) -> None:
+            owner_process._obj.value = child_pid
 
-        def IsWindowVisible(self, _window):
+        def IsWindowVisible(self, _window) -> bool:
             return True
 
         def IsIconic(self, _window: int) -> bool:
             return self.state in {"minimized", "minimized_from_maximized"}
 
         def ShowWindow(self, _window: int, command: int) -> bool:
-            if command == 9:  # Win32 SW_RESTORE restores a minimized window to its previous state.
+            if command == 9:
                 self.state = "maximized" if self.state == "minimized_from_maximized" else "normal"
             return True
 
-        def SetForegroundWindow(self, window):
+        def SetForegroundWindow(self, window: int) -> bool:
             self.foreground_windows.append(window)
             return True
 
     boundary = WindowsBoundary()
-    monkeypatch.setattr("ui.webview.ctypes.windll", SimpleNamespace(user32=boundary))
     spawned: list[FakeWindowProcess] = []
     controller = SettingsWindowController(
-        spawn=lambda: spawned.append(FakeWindowProcess(os.getpid())) or spawned[-1],
-        focus=focus_process_window,
+        spawn=lambda: spawned.append(FakeWindowProcess(1000)) or spawned[-1],
+        focus=partial(
+            focus_process_window,
+            platform="win32",
+            child_pids_provider=lambda _pid: [child_pid],
+            user32=boundary,
+        ),
     )
 
-    try:
-        controller.show()
-        controller.show()
-        assert len(spawned) == 1
-        assert boundary.foreground_windows == [101]
-        assert boundary.state == ("maximized" if state in {"maximized", "minimized_from_maximized"} else "normal")
-    finally:
-        child.terminate()
-        child.wait(timeout=5)
+    controller.show()
+    controller.show()
+
+    assert len(spawned) == 1
+    assert boundary.foreground_windows == [101]
+    assert boundary.state == ("maximized" if state in {"maximized", "minimized_from_maximized"} else "normal")

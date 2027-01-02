@@ -2,19 +2,23 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
+from typing import Any
 
 import bottle
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStoreError
+from configurations.runtime_models import reject_non_numeric_coordinate
 from core.runtime.config_store import (
     ConfigStore,
     ProfileAlreadyExists,
     ProfileApplyFailed,
     ProfileNotFoundError,
 )
-from integrations.openmeteo import WeatherRejected, WeatherUnavailable, validate_weather_connection
+from integrations.openmeteo import WeatherObservation, WeatherRejected, WeatherUnavailable, validate_weather_connection
+from server.routes.common import is_json_content_type, read_json_object, request_validation_issues
 
 logger = logging.getLogger("Tunalo.API")
 
@@ -25,18 +29,10 @@ class WeatherValidationRequest(BaseModel):
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
 
-
-def _read_json_object() -> dict[str, object]:
-    payload = json.loads(bottle.request.body.read())
-    if not isinstance(payload, dict):
-        raise TypeError("request body must be a JSON object")
-    return payload
-
-
-def _request_validation_issues(exc: ValidationError | ValueError | TypeError) -> list[dict[str, object]]:
-    if isinstance(exc, ValidationError):
-        return [{"path": list(issue["loc"]), "code": issue["type"], "message": issue["msg"]} for issue in exc.errors()]
-    return [{"path": [], "code": "json_type", "message": str(exc)}]
+    @field_validator("latitude", "longitude", mode="before")
+    @classmethod
+    def validate_coordinate_input(cls, value: Any) -> Any:
+        return reject_non_numeric_coordinate(value)
 
 
 def _weather_rejection_response(exc: WeatherRejected) -> dict[str, object]:
@@ -61,22 +57,27 @@ def _weather_unavailable_response(exc: WeatherUnavailable) -> dict[str, object]:
     return payload
 
 
-def register_profile_routes(app: bottle.Bottle, config_store: ConfigStore) -> None:
+def register_profile_routes(
+    app: bottle.Bottle,
+    config_store: ConfigStore,
+    *,
+    weather_validator: Callable[[float, float], WeatherObservation] = validate_weather_connection,
+) -> None:
     @app.post("/api/weather-validations")
     def api_validate_weather() -> dict[str, object]:
         bottle.response.content_type = "application/json; charset=utf-8"
-        if bottle.request.content_type != "application/json":
+        if not is_json_content_type(bottle.request.content_type):
             bottle.response.status = 415
             return {"error": "unsupported_media_type"}
         try:
-            request = WeatherValidationRequest.model_validate(_read_json_object())
+            request = WeatherValidationRequest.model_validate(read_json_object())
         except (ValidationError, ValueError, TypeError) as exc:
             bottle.response.status = 400 if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)) else 422
-            return {"error": "invalid_weather_request", "issues": _request_validation_issues(exc)}
+            return {"error": "invalid_weather_request", "issues": request_validation_issues(exc)}
 
         try:
             logger.debug("Weather connection test started")
-            observation = validate_weather_connection(request.latitude, request.longitude)
+            observation = weather_validator(request.latitude, request.longitude)
         except WeatherRejected as exc:
             logger.warning("Weather connection test rejected: reason=%s", exc.code)
             return _weather_rejection_response(exc)
@@ -99,17 +100,17 @@ def register_profile_routes(app: bottle.Bottle, config_store: ConfigStore) -> No
     @app.post("/api/profile")
     def api_create_profile():
         bottle.response.content_type = "application/json; charset=utf-8"
-        if bottle.request.content_type != "application/json":
+        if not is_json_content_type(bottle.request.content_type):
             bottle.response.status = 415
             return {"error": "unsupported_media_type"}
 
         try:
-            draft = Profile.model_validate(_read_json_object())
+            draft = Profile.model_validate(read_json_object())
         except (ValidationError, ValueError, TypeError) as exc:
             bottle.response.status = 400 if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)) else 422
             return {
                 "error": "invalid_profile",
-                "issues": _request_validation_issues(exc),
+                "issues": request_validation_issues(exc),
             }
 
         try:
@@ -118,7 +119,7 @@ def register_profile_routes(app: bottle.Bottle, config_store: ConfigStore) -> No
             location = draft.weather.location
             if location is not None and bottle.request.query.get("allow_unverified_weather") != "1":
                 logger.debug("Weather validation started: operation=create")
-                validate_weather_connection(location.latitude, location.longitude)
+                weather_validator(location.latitude, location.longitude)
                 logger.debug("Weather validation succeeded: operation=create")
             elif location is not None:
                 logger.info("Weather validation bypassed: operation=create")
@@ -158,17 +159,17 @@ def register_profile_routes(app: bottle.Bottle, config_store: ConfigStore) -> No
     @app.put("/api/profile")
     def api_apply_profile():
         bottle.response.content_type = "application/json; charset=utf-8"
-        if bottle.request.content_type != "application/json":
+        if not is_json_content_type(bottle.request.content_type):
             bottle.response.status = 415
             return {"error": "unsupported_media_type"}
 
         try:
-            draft = Profile.model_validate(_read_json_object())
+            draft = Profile.model_validate(read_json_object())
         except (ValidationError, ValueError, TypeError) as exc:
             bottle.response.status = 400 if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)) else 422
             return {
                 "error": "invalid_profile",
-                "issues": _request_validation_issues(exc),
+                "issues": request_validation_issues(exc),
             }
 
         committed_profile = config_store.get_profile()
@@ -182,7 +183,7 @@ def register_profile_routes(app: bottle.Bottle, config_store: ConfigStore) -> No
         if weather_changed and location is not None and bottle.request.query.get("allow_unverified_weather") != "1":
             try:
                 logger.debug("Weather validation started: operation=replace")
-                validate_weather_connection(location.latitude, location.longitude)
+                weather_validator(location.latitude, location.longitude)
                 logger.debug("Weather validation succeeded: operation=replace")
             except WeatherRejected as exc:
                 logger.warning("Weather validation rejected: operation=replace reason=%s", exc.code)

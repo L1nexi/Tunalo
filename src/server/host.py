@@ -48,7 +48,12 @@ class APIServer:
         logger.info("Local HTTP server (bottle) on http://127.0.0.1:%d", self.port)
 
     def stop(self) -> None:
-        if self._httpd:
-            self._httpd.shutdown()
-            self._httpd = None
+        httpd = self._httpd
+        thread = self._thread
+        self._httpd = None
         self._thread = None
+        if httpd is not None:
+            httpd.shutdown()
+            httpd.server_close()
+        if thread is not None:
+            thread.join(timeout=5.0)

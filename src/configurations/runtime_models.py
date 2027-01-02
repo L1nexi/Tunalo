@@ -1,13 +1,21 @@
 from __future__ import annotations
 
-import re
-from typing import Any, Literal, Self
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from core.models.selection import Dimension
 from core.models.situation import Situation
+
+
+def reject_non_numeric_coordinate(value: Any) -> Any:
+    """Reject boolean and string coordinates before Pydantic float coercion."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or isinstance(value, str):
+        raise PydanticCustomError("float_type", "Input should be a valid number")
+    return value
 
 
 class SceneConfig(BaseModel):
@@ -15,34 +23,19 @@ class SceneConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     playlist: str = Field(min_length=1)
     situation: Situation
-    item_count: int = 0
 
 
 class EvergreenConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     playlist: str = Field(min_length=1)
     share: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
-    item_count: int = 0
 
 
 class ActivityMatcherConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: Literal["process", "title"]
-    match: Literal["exact", "regex", "contains"]
     pattern: str = Field(min_length=1)
     tag: Literal["work", "leisure"]
-    case_sensitive: bool = False
-
-    @model_validator(mode="after")
-    def validate_regex_pattern(self) -> Self:
-        """Raise ValueError when a regex matcher contains an invalid pattern."""
-        if self.match == "regex":
-            flags = 0 if self.case_sensitive else re.IGNORECASE
-            try:
-                re.compile(self.pattern, flags)
-            except re.error as exc:
-                raise ValueError(f"invalid regex pattern: {exc}") from exc
-        return self
 
 
 class BaseEvaluatorConfig(BaseModel):
@@ -75,11 +68,7 @@ class WeatherEvaluatorConfig(BaseEvaluatorConfig):
     @field_validator("lat", "lon", mode="before")
     @classmethod
     def validate_coordinate_input(cls, value: Any) -> Any:
-        if value is None:
-            return None
-        if isinstance(value, bool) or isinstance(value, str):
-            raise PydanticCustomError("float_type", "Input should be a valid number")
-        return value
+        return reject_non_numeric_coordinate(value)
 
 
 class EvaluatorsConfig(BaseModel):

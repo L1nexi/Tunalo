@@ -81,3 +81,29 @@ def test_open_playlist_downgrades_windows_shutdown_exit_codes_to_warning(
     records = [record for record in caplog.records if record.name == "Tunalo.Executor"]
     assert records
     assert all(record.levelno == logging.WARNING for record in records)
+
+
+def test_executor_rejects_empty_path() -> None:
+    with pytest.raises(ValueError):
+        WEExecutor("")
+
+
+def test_keep_alive_pings_wallpaper_engine_every_fifth_call(executor: WEExecutor, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    class RecordingProcess:
+        def __init__(self, args: list[str], **options: object) -> None:
+            calls.append(list(args))
+
+        def wait(self, timeout: float) -> int:
+            return 0
+
+    monkeypatch.setattr("core.runtime.executor.subprocess.Popen", RecordingProcess)
+
+    for _ in range(4):
+        executor.keep_alive()
+    assert calls == []
+
+    executor.keep_alive()
+    assert len(calls) == 1
+    assert calls[0][-1] == "getWallpaper"

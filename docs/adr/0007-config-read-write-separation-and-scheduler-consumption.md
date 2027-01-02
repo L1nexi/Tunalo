@@ -26,7 +26,7 @@ date: 2026-12-26
    - 移除 `_commands` 队列、`Future`、`accept_updates` / `reject_updates`、`process_pending(engine)`、`ProfileApplyTimeout` 与 `ProfileApplyUnavailable`；`ProfileApplyFailed.stage` 收窄为 `compile | persist`。
 
 2. **配置校验收归配置层**：
-   - `ConfigStore._compile` 负责校验 Wallpaper Engine 可执行文件与 `config.json` 可读性；`ActivityMatcherConfig` 通过 Pydantic validator 校验正则模式。
+   - `ConfigStore._compile` 负责校验 Wallpaper Engine 可执行文件与 `config.json` 可读性。
    - 删除 `Engine.validate_config`，彻底切断 `ConfigStore → Engine` 依赖。
 
 3. **Scheduler 退化为纯配置读者**：

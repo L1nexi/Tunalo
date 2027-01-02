@@ -9,6 +9,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- 外部配置与本地 HTTP API 的经纬度校验统一拒绝布尔值与字符串，仅接受数值；本地 API 的 `Content-Type` 检查改为按媒体类型匹配 `application/json`（兼容 `; charset=utf-8` 等参数）。
+
+### Fixed
+
+- 修复设置窗口标题未随 `--locale` 参数切换语言的问题。
+
 ## [0.16.0] - 2027-01-01
 
 ### Changed

@@ -6,15 +6,16 @@ import os
 import sys
 import threading
 import webbrowser
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import psutil
 
 from app.context import get_data_dir
 from ui.appearance import AppearanceStore, Theme
-from ui.i18n import t
+from ui.i18n import Language, Translator
 from ui.icon_assets import icon_path
 
 if TYPE_CHECKING:
@@ -66,10 +67,30 @@ def _set_window_icon() -> None:
         logger.exception("Failed to set window icon")
 
 
+def _start_daemon_thread(task: Callable[[], None]) -> None:
+    threading.Thread(target=task, daemon=True).start()
+
+
+def _default_child_pids(process_id: int) -> list[int]:
+    try:
+        return [child.pid for child in psutil.Process(process_id).children(recursive=True)]
+    except psutil.Error:
+        return []
+
+
 class _WindowAPI:
-    def __init__(self, appearance: AppearanceStore, autostart: AutostartRegistration) -> None:
+    def __init__(
+        self,
+        appearance: AppearanceStore,
+        autostart: AutostartRegistration,
+        *,
+        open_url: Callable[[str], object] = webbrowser.open_new_tab,
+        destroy_window: Callable[[], None] | None = None,
+    ) -> None:
         self._appearance = appearance
         self._autostart = autostart
+        self._open_url = open_url
+        self._destroy_window = destroy_window
         self._page_ready = False
         self._close_allowed = False
 
@@ -121,11 +142,14 @@ class _WindowAPI:
         parsed = urlsplit(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("external URL must be an absolute HTTP(S) URL")
-        webbrowser.open_new_tab(url)
+        self._open_url(url)
 
     def close(self) -> None:
         """Destroy the window after the user confirmed a guarded close request."""
         self._close_allowed = True
+        if self._destroy_window is not None:
+            self._destroy_window()
+            return
         import webview
 
         if webview.windows:
@@ -143,12 +167,23 @@ class AppWindow:
         title_key: str = "setup_title",
         appearance: AppearanceStore | None = None,
         onboarding: bool = False,
+        translator: Translator | None = None,
     ) -> None:
         onboarding_query = "&onboarding=1" if onboarding else ""
         self._url = f"http://127.0.0.1:{api_port}{path}?locale={locale}{onboarding_query}"
-        self._title = t(title_key)
+        resolved_lang: Language = locale if locale in ("zh", "en") else "en"  # type: ignore[assignment]
+        active_translator = translator if translator is not None else Translator(resolved_lang)
+        self._title = active_translator.t(title_key)
         self._appearance = appearance if appearance is not None else AppearanceStore(Path(get_data_dir()) / "appearance.json")
         self._autostart = autostart
+
+    @property
+    def url(self) -> str:
+        return self._url
+
+    @property
+    def title(self) -> str:
+        return self._title
 
     def create_and_block(self) -> None:
         import webview
@@ -168,7 +203,12 @@ class AppWindow:
         webview.start(gui="edgechromium", func=_set_window_icon)
 
 
-def _forward_native_close(window: webview.Window, api: _WindowAPI) -> bool:
+def _forward_native_close(
+    window: webview.Window,
+    api: _WindowAPI,
+    *,
+    run_background: Callable[[Callable[[], None]], None] = _start_daemon_thread,
+) -> bool:
     """Decide whether a native close request (× button, Alt+F4) may proceed.
 
     The request is vetoed and forwarded to the page, which asks about unsaved
@@ -185,7 +225,7 @@ def _forward_native_close(window: webview.Window, api: _WindowAPI) -> bool:
     """
     if api._close_allowed or not api._page_ready:
         return True
-    threading.Thread(target=_notify_page_of_close, args=(window, api), daemon=True).start()
+    run_background(lambda: _notify_page_of_close(window, api))
     return False
 
 
@@ -202,35 +242,38 @@ def _notify_page_of_close(window: webview.Window, api: _WindowAPI) -> None:
             logger.exception("Failed to close the window after the forward failure")
 
 
-def focus_process_window(process_id: int) -> bool:
+def focus_process_window(
+    process_id: int,
+    *,
+    platform: str | None = None,
+    child_pids_provider: Callable[[int], Iterable[int]] = _default_child_pids,
+    user32: Any | None = None,
+) -> bool:
     """Focus a visible process window, restoring it only when minimized."""
-
-    if sys.platform != "win32":
+    active_platform = sys.platform if platform is None else platform
+    if active_platform != "win32":
         return False
 
     process_ids = {process_id}
-    try:
-        process_ids.update(child.pid for child in psutil.Process(process_id).children(recursive=True))
-    except psutil.Error:
-        pass
+    process_ids.update(child_pids_provider(process_id))
 
-    user32 = ctypes.windll.user32
+    resolved_user32 = ctypes.windll.user32 if user32 is None else user32
     target: list[int] = []
     callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
     @callback_type
     def enum_window(hwnd: int, _lparam: int) -> bool:
         owner_process_id = ctypes.c_ulong()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_process_id))
-        if owner_process_id.value in process_ids and user32.IsWindowVisible(hwnd):
+        resolved_user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_process_id))
+        if owner_process_id.value in process_ids and resolved_user32.IsWindowVisible(hwnd):
             target.append(hwnd)
             return False
         return True
 
-    user32.EnumWindows(enum_window, 0)
+    resolved_user32.EnumWindows(enum_window, 0)
     if not target:
         return False
 
-    if user32.IsIconic(target[0]):
-        user32.ShowWindow(target[0], 9)  # SW_RESTORE
-    return bool(user32.SetForegroundWindow(target[0]))
+    if resolved_user32.IsIconic(target[0]):
+        resolved_user32.ShowWindow(target[0], 9)  # SW_RESTORE
+    return bool(resolved_user32.SetForegroundWindow(target[0]))

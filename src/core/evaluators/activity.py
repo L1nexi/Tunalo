@@ -1,26 +1,18 @@
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from configurations.runtime_models import ActivityEvaluatorConfig
 from core.evaluators.base import Evaluator
-from core.models.activity_target import normalize_match_text, normalize_process_name
-from core.models.context import Context
+from core.models.context import Context, normalize_match_text, normalize_process_name
 from core.models.selection import Activity, ActivityDetails, Dimension, DimensionEvaluation, Signal
 
 _MATCH_SOURCE_PRIORITY = {
     "process": 0,
     "title": 1,
-}
-
-_MATCH_TYPE_PRIORITY = {
-    "contains": 0,
-    "regex": 1,
-    "exact": 2,
 }
 
 
@@ -49,26 +41,17 @@ def _decay_toward_zero(value: float, step: float) -> float:
 @dataclass(frozen=True)
 class CompiledActivityMatcher:
     source: str
-    match: str
     pattern: str
+    normalized_pattern: str
     tag: str
     activity: ActivityKind
-    case_sensitive: bool
     declaration_order: int
-    regex: re.Pattern[str] | None = None
 
     @property
-    def literal_length(self) -> int:
-        if self.match == "regex":
-            return 0
-        return len(self.pattern)
-
-    @property
-    def priority(self) -> tuple[int, int, int, int]:
+    def priority(self) -> tuple[int, int, int]:
         return (
             _MATCH_SOURCE_PRIORITY[self.source],
-            _MATCH_TYPE_PRIORITY[self.match],
-            self.literal_length,
+            len(self.pattern),
             -self.declaration_order,
         )
 
@@ -78,27 +61,17 @@ class ActivityEvaluator(Evaluator):
     UNATTENDED_IDLE_SECONDS: float = 900.0
 
     def __init__(self, config: ActivityEvaluatorConfig) -> None:
-        """Build the configured classifier and observation window.
-
-        Raises:
-            re.error: If a configured regular expression is invalid.
-        """
         self.matchers: list[CompiledActivityMatcher] = []
         for declaration_order, matcher in enumerate(config.matchers):
-            compiled_regex = None
-            if matcher.match == "regex":
-                flags = 0 if matcher.case_sensitive else re.IGNORECASE
-                compiled_regex = re.compile(matcher.pattern, flags)
+            normalized = normalize_process_name(matcher.pattern) if matcher.source == "process" else normalize_match_text(matcher.pattern)
             self.matchers.append(
                 CompiledActivityMatcher(
                     source=matcher.source,
-                    match=matcher.match,
                     pattern=matcher.pattern,
+                    normalized_pattern=normalized,
                     tag=matcher.tag,
                     activity=ActivityKind(matcher.tag),
-                    case_sensitive=matcher.case_sensitive,
                     declaration_order=declaration_order,
-                    regex=compiled_regex,
                 )
             )
 
@@ -170,39 +143,14 @@ class ActivityEvaluator(Evaluator):
 
         return matched
 
+    @staticmethod
     def _matcher_matches(
-        self,
         matcher: CompiledActivityMatcher,
         context: Context,
     ) -> bool:
-        observed = context.window.process if matcher.source == "process" else context.window.title
-        if matcher.match == "exact":
-            return self._matches_exact(matcher, observed)
-        if matcher.match == "contains":
-            return self._matches_contains(matcher, observed)
-        return matcher.regex.search(observed) is not None
-
-    @staticmethod
-    def _matches_exact(
-        matcher: CompiledActivityMatcher,
-        observed: str,
-    ) -> bool:
         if matcher.source == "process":
-            pattern = normalize_process_name(matcher.pattern, case_sensitive=matcher.case_sensitive)
-            observed = normalize_process_name(observed, case_sensitive=matcher.case_sensitive)
-        else:
-            pattern = normalize_match_text(matcher.pattern, case_sensitive=matcher.case_sensitive)
-            observed = normalize_match_text(observed, case_sensitive=matcher.case_sensitive)
-        return observed == pattern
-
-    @staticmethod
-    def _matches_contains(
-        matcher: CompiledActivityMatcher,
-        observed: str,
-    ) -> bool:
-        pattern = normalize_match_text(matcher.pattern, case_sensitive=matcher.case_sensitive)
-        observed = normalize_match_text(observed, case_sensitive=matcher.case_sensitive)
-        return pattern in observed
+            return normalize_process_name(context.window.process) == matcher.normalized_pattern
+        return matcher.normalized_pattern in normalize_match_text(context.window.title)
 
     def export_state(self) -> dict[str, Any]:
         return {"intent": self._intent, "belief": self._belief}

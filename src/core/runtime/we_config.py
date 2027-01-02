@@ -16,8 +16,18 @@ class WEConfigReadError(Exception):
 
 
 class WEConfigProber:
-    def __init__(self, we_exe_path: str):
+    def __init__(self, we_exe_path: str, *, username: str | None = None):
         self.we_exe_path = we_exe_path
+        self._username = username
+
+    def check_readable(self) -> None:
+        """Verify Wallpaper Engine config.json exists and parses as a JSON object.
+
+        Raises:
+            WEConfigReadError: When config.json is missing, unreadable, or not a
+                JSON object.
+        """
+        self._load_config()
 
     def probe_playlist(self) -> FactualPlaylistState:
         try:
@@ -29,7 +39,7 @@ class WEConfigProber:
                 issue=exc.code,
             )
 
-        general = _user_general(data)
+        general = _user_general(data, self._username)
         if general is None:
             return FactualPlaylistState(
                 status=FactualPlaylistStatus.NO_PLAYLIST,
@@ -75,7 +85,7 @@ class WEConfigProber:
                 JSON object.
         """
         _config_json, data = self._load_config()
-        general = _user_general(data)
+        general = _user_general(data, self._username)
         if general is None:
             return []
 
@@ -104,7 +114,7 @@ class WEConfigProber:
         """
         _config_json, data = self._load_config()
 
-        general = _user_general(data)
+        general = _user_general(data, self._username)
         if general is None:
             return {}
 
@@ -155,8 +165,9 @@ class WEConfigProber:
         return config_json, data
 
 
-def _user_general(data: dict[str, Any]) -> dict[str, Any] | None:
-    user_entry = data.get(getpass.getuser())
+def _user_general(data: dict[str, Any], username: str | None = None) -> dict[str, Any] | None:
+    user_key = username if username is not None else getpass.getuser()
+    user_entry = data.get(user_key)
     if not isinstance(user_entry, dict):
         return None
     general = user_entry.get("general")

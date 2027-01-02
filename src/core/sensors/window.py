@@ -6,7 +6,6 @@ import psutil
 import win32gui
 import win32process
 
-from configurations.runtime_models import SchedulerConfig
 from core.models.context import WindowData
 from core.sensors.base import Sensor
 
@@ -15,10 +14,6 @@ logger = logging.getLogger("Tunalo.Sensor")
 
 class WindowSensor(Sensor):
     key = "window"
-
-    @classmethod
-    def create(cls, config: SchedulerConfig) -> WindowSensor | None:
-        return cls()
 
     def collect(self) -> WindowData:
         """Returns the active window's title and process name."""

@@ -5,7 +5,6 @@ from typing import Any
 
 import psutil
 
-from configurations.runtime_models import SchedulerConfig
 from core.sensors.base import Sensor
 
 
@@ -17,10 +16,6 @@ class CpuSensor(Sensor):
         # Prime psutil's internal baseline so the first collect() measurement
         # covers a real ~1 s interval rather than returning 0.0.
         psutil.cpu_percent()
-
-    @classmethod
-    def create(cls, config: SchedulerConfig) -> CpuSensor | None:
-        return cls(window=config.disturbance.cpu_sample_window)
 
     def collect(self) -> float:
         sample = psutil.cpu_percent()

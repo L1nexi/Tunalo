@@ -1,103 +1,97 @@
 from __future__ import annotations
 
-import threading
-from pathlib import Path
-from tkinter import messagebox
+from collections.abc import Callable
+from typing import Any, Literal
 
-import pytest
-
-from app.event_logger import JsonlEventLogger
-from core.runtime.config_store import ConfigStore
-from core.runtime.scheduler import Scheduler
-from ui import i18n
+from core.models.trace import TickTrace
+from core.runtime.scheduler import StopReason
+from ui.i18n import Translator
 from ui.tray import TrayIcon
 
 
-def _tray(tmp_path: Path) -> TrayIcon:
-    scheduler = Scheduler(ConfigStore(str(tmp_path)), JsonlEventLogger(str(tmp_path), session_id="trayexp00001"))
-    return TrayIcon(scheduler)
+class FakeTrayScheduler:
+    paused = False
+    stopping = False
+    last_tick_trace: TickTrace | None = None
+    on_auto_resume: Callable[[], None] | None = None
+
+    def pause(self, seconds: int | None = None) -> None:
+        pass
+
+    def resume(self) -> None:
+        pass
+
+    def get_pause_remaining(self) -> float | None:
+        return None
+
+    def apply_current_match_now(self) -> None:
+        pass
+
+    def stop(self, *, reason: StopReason = "user_quit", timeout: float | None = None) -> None:
+        pass
 
 
-def test_export_shows_privacy_dialog_before_opening_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    export_file = tmp_path / "schedule-history.json"
-    export_file.write_text("{}", encoding="utf-8")
-    export_path = str(export_file)
+class FakeIconBackend:
+    def __init__(self, _name: str, icon: Any, _title: str, _menu: Any) -> None:
+        self.icon = icon
+
+    def notify(self, message: str, title: str | None = None) -> None:
+        pass
+
+    def update_menu(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def run(self) -> None:
+        pass
+
+
+def test_export_shows_privacy_dialog_before_opening_the_file() -> None:
+    export_path = r"C:\data\schedule-history\schedule-history.json"
     events: list[tuple[str, str]] = []
-    opened = threading.Event()
 
-    class _FakeRoot:
-        def withdraw(self) -> None:
-            pass
+    def show_message(kind: Literal["info", "error"], title: str, body: str) -> None:
+        events.append((f"dialog:{kind}", body))
 
-        def attributes(self, *_args: object) -> None:
-            pass
+    tray = TrayIcon(
+        FakeTrayScheduler(),
+        translator=Translator("zh"),
+        on_export_schedule_history=lambda: export_path,
+        icon_factory=FakeIconBackend,
+        icon_loader=lambda paused: f"icon:{paused}",
+        show_message=show_message,
+        open_file=lambda path: events.append(("open", path)),
+        run_background=lambda task: task(),
+    )
 
-        def destroy(self) -> None:
-            pass
+    tray.export_schedule_history()
 
-    def fake_showinfo(title: str, message: str) -> None:
-        events.append(("dialog", message))
-
-    def fake_startfile(path: str) -> None:
-        events.append(("open", path))
-        opened.set()
-
-    monkeypatch.setattr("ui.tray.tk.Tk", _FakeRoot)
-    monkeypatch.setattr(messagebox, "showinfo", fake_showinfo)
-    monkeypatch.setattr("ui.tray.os.startfile", fake_startfile, raising=False)
-
-    tray = _tray(tmp_path)
-    tray.on_export_schedule_history = lambda: export_path
-    previous_lang = i18n.current_lang
-    try:
-        i18n.set_language("zh")
-        tray._on_export_schedule_history(tray.icon, None)
-        assert opened.wait(timeout=5)
-    finally:
-        i18n.set_language(previous_lang)
-
-    assert [kind for kind, _ in events] == ["dialog", "open"]
+    assert [kind for kind, _ in events] == ["dialog:info", "open"]
     assert export_path in events[0][1]
     assert "窗口标题" in events[0][1]
     assert events[1][1] == export_path
 
 
-def test_export_still_opens_file_and_destroys_tk_root_when_dialog_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    export_file = tmp_path / "schedule-history.json"
-    export_file.write_text("{}", encoding="utf-8")
-    export_path = str(export_file)
-    destroyed: list[bool] = []
+def test_export_still_opens_file_when_dialog_fails() -> None:
+    export_path = r"C:\data\schedule-history\schedule-history.json"
     opened_paths: list[str] = []
-    opened = threading.Event()
 
-    class _FakeRoot:
-        def withdraw(self) -> None:
-            pass
+    def failing_dialog(kind: Literal["info", "error"], title: str, body: str) -> None:
+        raise RuntimeError("dialog failed")
 
-        def attributes(self, *_args: object) -> None:
-            pass
+    tray = TrayIcon(
+        FakeTrayScheduler(),
+        translator=Translator("en"),
+        on_export_schedule_history=lambda: export_path,
+        icon_factory=FakeIconBackend,
+        icon_loader=lambda paused: f"icon:{paused}",
+        show_message=failing_dialog,
+        open_file=opened_paths.append,
+        run_background=lambda task: task(),
+    )
 
-        def destroy(self) -> None:
-            destroyed.append(True)
+    tray.export_schedule_history()
 
-    def failing_showinfo(title: str, message: str) -> None:
-        raise RuntimeError("tk failed")
-
-    def fake_startfile(path: str) -> None:
-        opened_paths.append(path)
-        opened.set()
-
-    monkeypatch.setattr("ui.tray.tk.Tk", _FakeRoot)
-    monkeypatch.setattr(messagebox, "showinfo", failing_showinfo)
-    monkeypatch.setattr("ui.tray.os.startfile", fake_startfile, raising=False)
-
-    tray = _tray(tmp_path)
-    tray.on_export_schedule_history = lambda: export_path
-    tray._on_export_schedule_history(tray.icon, None)
-    assert opened.wait(timeout=5)
-
-    assert destroyed == [True]
     assert opened_paths == [export_path]

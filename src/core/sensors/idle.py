@@ -4,7 +4,6 @@ import ctypes
 import ctypes.wintypes
 import logging
 
-from configurations.runtime_models import SchedulerConfig
 from core.sensors.base import Sensor
 
 logger = logging.getLogger("Tunalo.Sensor")
@@ -22,10 +21,6 @@ class _LASTINPUTINFO(ctypes.Structure):
 
 class IdleSensor(Sensor):
     key = "idle"
-
-    @classmethod
-    def create(cls, config: SchedulerConfig) -> IdleSensor | None:
-        return cls()
 
     def collect(self) -> float:
         """Return the number of seconds the user has been idle."""

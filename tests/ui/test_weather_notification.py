@@ -1,15 +1,38 @@
 from __future__ import annotations
 
-from pathlib import Path
+from collections.abc import Callable
+from typing import Any
 
-import pystray
 import pytest
 
-from app.event_logger import JsonlEventLogger
-from core.runtime.config_store import ConfigStore
-from core.runtime.scheduler import Scheduler
-from ui import i18n
+from core.models.trace import TickTrace
+from core.runtime.scheduler import StopReason
+from ui.i18n import Language, Translator
 from ui.tray import TrayIcon
+
+
+class FakeTrayScheduler:
+    paused = False
+    last_tick_trace: TickTrace | None = None
+    on_auto_resume: Callable[[], None] | None = None
+
+    def __init__(self) -> None:
+        self.stopping = False
+
+    def pause(self, seconds: int | None = None) -> None:
+        pass
+
+    def resume(self) -> None:
+        pass
+
+    def get_pause_remaining(self) -> float | None:
+        return None
+
+    def apply_current_match_now(self) -> None:
+        pass
+
+    def stop(self, *, reason: StopReason = "user_quit", timeout: float | None = None) -> None:
+        pass
 
 
 @pytest.mark.parametrize(
@@ -19,24 +42,38 @@ from ui.tray import TrayIcon
         ("en", "It has been 2 hours since weather information was last retrieved successfully. Could it be a network or proxy issue?"),
     ],
 )
-def test_weather_notification_uses_the_current_language_and_is_silent_while_stopping(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str, message: str
+def test_weather_notification_uses_translator_language_and_is_silent_while_stopping(
+    language: Language,
+    message: str,
 ) -> None:
     notifications: list[tuple[str, str | None]] = []
 
-    def notify(icon: pystray.Icon, text: str, title: str | None = None) -> None:
-        notifications.append((text, title))
+    class RecordingIcon:
+        def __init__(self, _name: str, icon: Any, _title: str, _menu: Any) -> None:
+            self.icon = icon
 
-    monkeypatch.setattr(pystray.Icon, "notify", notify)
-    scheduler = Scheduler(ConfigStore(str(tmp_path)), JsonlEventLogger(str(tmp_path)))
-    tray = TrayIcon(scheduler)
-    previous_language = i18n.current_lang
-    try:
-        i18n.set_language(language)
-        tray.notify_weather_unavailable(2)
-        scheduler.stop_event.set()
-        tray.notify_weather_unavailable(2)
-    finally:
-        i18n.set_language(previous_language)
+        def notify(self, text: str, title: str | None = None) -> None:
+            notifications.append((text, title))
+
+        def update_menu(self) -> None:
+            pass
+
+        def stop(self) -> None:
+            pass
+
+        def run(self) -> None:
+            pass
+
+    scheduler = FakeTrayScheduler()
+    tray = TrayIcon(
+        scheduler,
+        translator=Translator(language),
+        icon_factory=RecordingIcon,
+        icon_loader=lambda paused: f"icon:{paused}",
+    )
+
+    tray.notify_weather_unavailable(2)
+    scheduler.stopping = True
+    tray.notify_weather_unavailable(2)
 
     assert notifications == [(message, "Tunalo")]

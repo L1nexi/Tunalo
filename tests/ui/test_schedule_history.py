@@ -11,7 +11,6 @@ import pytest
 
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
-from configurations.runtime_models import WeatherEvaluatorConfig
 from core.evaluators.weather import WeatherEvaluator
 from core.models.context import Context, SunTimesData, WeatherData, WindowData
 from core.models.scene import Scenes
@@ -41,7 +40,7 @@ from core.models.trace import TickTrace
 from core.models.weather import WeatherType
 from core.runtime.config_store import ConfigStore
 from core.state.schedule_history import ScheduleHistoryStore
-from ui.schedule_history import ScheduleHistoryExporter
+from ui.schedule_history import ScheduleHistoryExporter, map_tick_snapshot
 
 LOCAL_WE_CONFIG = "C:/Users/Someone/AppData/Roaming/Wallpaper Engine/config.json"
 WEATHER_SOURCE = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -108,7 +107,7 @@ def _rejected_manual_apply() -> TickTrace:
                         signals={TimeOfDay.DAY: Signal(fit=0.8, claim=0.8)},
                         details=TimeDetails(hour=12.5, virtual_hour=6.5, day_start_hour=6.0, night_start_hour=18.0, peaks={"day": 12.0}),
                     ),
-                    Dimension.WEATHER: WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
+                    Dimension.WEATHER: WeatherEvaluator().evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))),
                 },
                 reason="cascade",
                 dimension_budgets={Dimension.WEATHER: 0.74996, Dimension.ACTIVITY: 0.25004},
@@ -357,16 +356,11 @@ def test_export_keeps_local_paths_location_weather_source_and_activity_rules_out
     ] == []
 
 
-def test_history_tracks_active_scenes_before_and_after_successful_apply(tmp_path: Path) -> None:
-    _, payload = _exported(
-        tmp_path,
-        [
-            _make_trace(
-                tick_id=1, active_scene_before="day_work", matched_scene="sunset", target_playlist="test_pl", executed=True, action_kind=Action.APPLY
-            )
-        ],
+def test_history_tracks_active_scenes_before_and_after_successful_apply() -> None:
+    trace = _make_trace(
+        tick_id=1, active_scene_before="day_work", matched_scene="sunset", target_playlist="test_pl", executed=True, action_kind=Action.APPLY
     )
-    tick = payload["ticks"][0]
+    tick = map_tick_snapshot(trace).model_dump(mode="json")
 
     assert tick["think"]["decision"]["active_scenes_before"] == ["day_work"]
     assert tick["think"]["decision"]["active_scenes_after"] == ["sunset"]
@@ -379,12 +373,12 @@ def test_history_tracks_active_scenes_before_and_after_successful_apply(tmp_path
     "weather_type, available, mapped",
     [(None, False, False), (WeatherType.CLEAR, True, True), (WeatherType.UNKNOWN, True, False)],
 )
-def test_history_merges_weather_mapped_flag_into_sense(tmp_path: Path, weather_type: WeatherType | None, available: bool, mapped: bool) -> None:
+def test_history_merges_weather_mapped_flag_into_sense(weather_type: WeatherType | None, available: bool, mapped: bool) -> None:
     weather = WeatherData(type=weather_type)
-    evaluation = WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=weather))
-    _, payload = _exported(tmp_path, [_make_trace(weather=weather, evaluations={Dimension.WEATHER: evaluation})])
+    evaluation = WeatherEvaluator().evaluate(Context(weather=weather))
+    tick = map_tick_snapshot(_make_trace(weather=weather, evaluations={Dimension.WEATHER: evaluation})).model_dump(mode="json")
 
-    assert payload["ticks"][0]["sense"]["weather"] == {
+    assert tick["sense"]["weather"] == {
         "available": available,
         "mapped": mapped,
         "type": weather_type.value if weather_type is not None else None,
@@ -392,7 +386,7 @@ def test_history_merges_weather_mapped_flag_into_sense(tmp_path: Path, weather_t
     }
 
 
-def test_history_exports_conflicting_playlists_for_ambiguous_probe(tmp_path: Path) -> None:
+def test_history_exports_conflicting_playlists_for_ambiguous_probe() -> None:
     ambiguous = _make_trace(
         tick_id=1,
         factual_playlist=FactualPlaylistState(
@@ -405,9 +399,9 @@ def test_history_exports_conflicting_playlists_for_ambiguous_probe(tmp_path: Pat
         ),
     )
 
-    _, payload = _exported(tmp_path, [ambiguous])
+    tick = map_tick_snapshot(ambiguous).model_dump(mode="json")
 
-    assert payload["ticks"][0]["think"]["decision"]["factual_playlist"] == {
+    assert tick["think"]["decision"]["factual_playlist"] == {
         "status": "ambiguous",
         "playlists": ["Focus", "Rain"],
         "layout": 0,

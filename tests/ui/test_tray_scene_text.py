@@ -1,14 +1,58 @@
 from __future__ import annotations
 
-from pathlib import Path
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
-from app.event_logger import JsonlEventLogger
-from core.runtime.config_store import ConfigStore
-from core.runtime.scheduler import Scheduler
-from ui import i18n
+from core.models.scene import Scenes
+from core.models.scheduling import Action
+from core.models.trace import TickTrace
+from core.runtime.scheduler import StopReason
+from tests.helpers import make_tick_trace
+from ui.i18n import Translator
 from ui.tray import TrayIcon, format_scene_names
+
+
+class FakeTrayScheduler:
+    paused = False
+    stopping = False
+    on_auto_resume: Callable[[], None] | None = None
+
+    def __init__(self, trace: TickTrace | None = None) -> None:
+        self.last_tick_trace = trace
+
+    def pause(self, seconds: int | None = None) -> None:
+        pass
+
+    def resume(self) -> None:
+        pass
+
+    def get_pause_remaining(self) -> float | None:
+        return None
+
+    def apply_current_match_now(self) -> None:
+        pass
+
+    def stop(self, *, reason: StopReason = "user_quit", timeout: float | None = None) -> None:
+        pass
+
+
+class FakeIconBackend:
+    def __init__(self, _name: str, icon: Any, _title: str, _menu: Any) -> None:
+        self.icon = icon
+
+    def notify(self, message: str, title: str | None = None) -> None:
+        pass
+
+    def update_menu(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def run(self) -> None:
+        pass
 
 
 @pytest.mark.parametrize(
@@ -28,16 +72,27 @@ def test_long_scene_names_are_truncated_by_display_width() -> None:
     assert format_scene_names(["Thunderstorm Night"]) == "Thunderstorm Ni…"
 
 
-def test_tray_scene_name_uses_injected_resolver_and_falls_back_when_missing(tmp_path: Path) -> None:
-    scheduler = Scheduler(ConfigStore(str(tmp_path)), JsonlEventLogger(str(tmp_path)))
-    previous_lang = i18n.current_lang
-    try:
-        i18n.set_language("zh")
-        tray_with_resolver = TrayIcon(scheduler, scene_name_resolver=lambda scene_id: "工作" if scene_id == "work" else None)
-        tray_without_resolver = TrayIcon(scheduler)
+def test_tray_active_and_match_text_use_injected_resolver_and_fall_back_when_missing() -> None:
+    translator = Translator("zh")
+    trace = make_tick_trace(
+        probabilities={"work": 0.6, "removed": 0.4},
+        action=Action.APPLY,
+        active_scenes=Scenes.from_distribution({"work": 1.0}),
+    )
+    tray_with_resolver = TrayIcon(
+        FakeTrayScheduler(trace),
+        translator=translator,
+        scene_name_resolver=lambda scene_id: "工作" if scene_id == "work" else None,
+        icon_factory=FakeIconBackend,
+        icon_loader=lambda paused: f"icon:{paused}",
+    )
+    tray_without_resolver = TrayIcon(
+        FakeTrayScheduler(trace),
+        translator=translator,
+        icon_factory=FakeIconBackend,
+        icon_loader=lambda paused: f"icon:{paused}",
+    )
 
-        assert tray_with_resolver._scene_name("work") == "工作"
-        assert tray_with_resolver._scene_name("removed") == i18n.t("scene_removed")
-        assert tray_without_resolver._scene_name("work") == i18n.t("scene_removed")
-    finally:
-        i18n.set_language(previous_lang)
+    assert tray_with_resolver.get_active_text() == translator.t("tray_active", scene="工作")
+    assert tray_with_resolver.get_match_text() == translator.t("tray_match", scene=f"工作 · {translator.t('scene_removed')}")
+    assert tray_without_resolver.get_active_text() == translator.t("tray_active", scene=translator.t("scene_removed"))

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import getpass
 import json
 import logging
 import threading
@@ -9,8 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import datetime, timedelta
 from pathlib import Path
-from queue import Queue
-from typing import TextIO
+from typing import Any
 
 import pytest
 import requests
@@ -18,215 +16,478 @@ import requests
 from app.event_logger import JsonlEventLogger
 from configurations.profile import Profile
 from configurations.profile_store import ProfileStore
-from configurations.runtime_models import EvaluatorsConfig, EvergreenConfig, SceneConfig, SchedulerConfig, WeatherEvaluatorConfig
+from configurations.runtime_models import DisturbanceConfig, EvaluatorsConfig, EvergreenConfig, SceneConfig, SchedulerConfig, WeatherEvaluatorConfig
 from core.models.context import Context, WeatherData
 from core.models.scheduling import Action, FactualPlaylistStatus
 from core.models.selection import Activity, Dimension, TimeOfDay, Weather
 from core.models.situation import Situation
 from core.models.trace import TickTrace
 from core.models.weather import WeatherType
-from core.runtime.config_store import ConfigStore
+from core.runtime.config_store import ConfigStore, ProfileNotFoundError
 from core.runtime.engine import Engine
 from core.runtime.scheduler import Scheduler
 from core.state.action_events import ActionEventWriter
+from core.state.persisted import PersistedStateStore
 from core.state.schedule_history import ScheduleHistoryStore
+from tests.helpers import make_tick_trace, make_we_dir
 
 
-@pytest.mark.parametrize("returncode", [0, 1])
-def test_scheduler_commits_before_profile_updates_and_waits_for_current_tick_on_stop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, returncode: int
-) -> None:
-    caplog.set_level(logging.INFO, logger="Tunalo.Actions")
-    executable = tmp_path / "wallpaper64.exe"
-    executable.touch()
-    (tmp_path / "config.json").write_text(
-        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["one"]}, {"name": "NEW", "items": ["two"]}]}}}),
-        encoding="utf-8",
-    )
+class FakeEngine:
+    def __init__(
+        self,
+        config: SchedulerConfig,
+        *,
+        on_schedule: Any | None = None,
+        fail_prepare: bool = False,
+        persisted_weather: dict[str, Any] | None = None,
+    ) -> None:
+        self.config = config
+        self._on_schedule = on_schedule
+        self._fail_prepare = fail_prepare
+        self._persisted_weather: dict[str, Any] = dict(persisted_weather) if persisted_weather is not None else {}
+        self.alive_calls: list[bool] = []
+        self.schedule_calls: list[tuple[bool, bool]] = []
+        self.imported_states: list[dict[str, Any]] = []
+
+    def prepare_replacement(self, config: SchedulerConfig) -> SchedulerConfig:
+        if self._fail_prepare:
+            raise RuntimeError("migration failed")
+        return config
+
+    def install_replacement(self, replacement: SchedulerConfig) -> None:
+        self.config = replacement
+
+    def export_persisted_state(self) -> dict[str, Any]:
+        return {"weather": dict(self._persisted_weather)} if self._persisted_weather else {}
+
+    def import_persisted_state(self, state: dict[str, Any]) -> None:
+        self.imported_states.append(dict(state))
+        weather = state.get("weather")
+        if isinstance(weather, dict):
+            self._persisted_weather = dict(weather)
+
+    def ensure_we_alive(self, paused: bool = False) -> None:
+        self.alive_calls.append(paused)
+
+    def schedule(self, paused: bool, manual_requested: bool) -> Any:
+        self.schedule_calls.append((paused, manual_requested))
+        if self._on_schedule is not None:
+            return self._on_schedule(self, paused, manual_requested)
+        playlist = self.config.scenes["work"].playlist if "work" in self.config.scenes else None
+        trace = make_tick_trace(
+            action=Action.APPLY if playlist else Action.NOOP,
+            action_result=None,
+        )
+        trace.schedule.action.target_playlist = playlist
+        trace.schedule.action.executed = playlist is not None
+        return trace.schedule
+
+
+def _make_config_store(tmp_path: Path, playlist: str = "WORK") -> tuple[ConfigStore, Profile]:
+    executable = make_we_dir(tmp_path, [(playlist, ("one",)), ("NEW", ("two",))])
     profile = Profile.model_validate(
         {
             "wallpaper_engine_path": str(executable),
             "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
+            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": playlist}},
         }
     )
     ProfileStore(str(tmp_path)).commit(profile)
+    store = ConfigStore(str(tmp_path))
+    store.load_initial_profile()
+    return store, profile
+
+
+def _read_events(tmp_path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for path in sorted(tmp_path.glob("events-*.jsonl")) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_scheduler_initialize_requires_loaded_snapshot(tmp_path: Path) -> None:
+    scheduler = Scheduler(
+        ConfigStore(str(tmp_path)),
+        JsonlEventLogger(str(tmp_path)),
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+    )
+    with pytest.raises(ProfileNotFoundError):
+        scheduler.initialize()
+
+
+def test_scheduler_stop_is_safe_when_uninitialized_or_not_running(tmp_path: Path) -> None:
+    scheduler = Scheduler(
+        ConfigStore(str(tmp_path)),
+        JsonlEventLogger(str(tmp_path)),
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+    )
+    scheduler.stop(reason="app_exit")
+    assert not (tmp_path / "state.json").exists()
+    assert list(tmp_path.glob("events-*.jsonl")) == []
+
+
+def test_scheduler_commits_first_tick_and_hot_reloads_on_second_tick(tmp_path: Path) -> None:
+    store, profile = _make_config_store(tmp_path)
+    event_logger = JsonlEventLogger(str(tmp_path), session_id="reload000001")
+    history = ScheduleHistoryStore()
+    tick1_entered = threading.Event()
+    release_tick1 = threading.Event()
+    tick1_done = threading.Event()
+    tick2_done = threading.Event()
+    observed_threads: list[int] = []
+
+    def on_schedule(engine: FakeEngine, paused: bool, manual_requested: bool) -> Any:
+        playlist = engine.config.scenes["work"].playlist
+        if not tick1_entered.is_set():
+            tick1_entered.set()
+            assert release_tick1.wait(5)
+        trace = make_tick_trace(action=Action.APPLY)
+        trace.schedule.action.target_playlist = playlist
+        trace.schedule.action.executed = True
+        return trace.schedule
+
+    def listener(trace: TickTrace) -> None:
+        observed_threads.append(threading.get_ident())
+        if trace.tick_id == 1:
+            tick1_done.set()
+        elif trace.tick_id == 2:
+            tick2_done.set()
+
+    scheduler = Scheduler(
+        store,
+        event_logger,
+        app_version="1.2.3",
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+        engine_factory=lambda cfg: FakeEngine(cfg, on_schedule=on_schedule),
+        tick_interval=0.01,
+    )
+    scheduler.add_tick_listener(history.update)
+    scheduler.add_tick_listener(listener)
+    scheduler.initialize()
+
+    try:
+        scheduler.start()
+        assert tick1_entered.wait(5)
+        assert scheduler.last_tick_trace is None
+        assert history.read_window() == ()
+
+        updated = profile.model_copy(deep=True)
+        updated.scenes["work"].playlist = "NEW"
+        store.replace_profile(updated)
+        release_tick1.set()
+
+        assert tick1_done.wait(5)
+        assert tick2_done.wait(5)
+    finally:
+        release_tick1.set()
+        scheduler.stop()
+
+    traces = history.read_window()
+    assert [t.tick_id for t in traces] == [1, 2]
+    assert [t.schedule.action.target_playlist for t in traces] == ["WORK", "NEW"]
+    assert scheduler.thread is not None
+    assert set(observed_threads) == {scheduler.thread.ident}
+    assert scheduler.thread.ident != threading.get_ident()
+    assert not scheduler.thread.is_alive()
+
+    records = _read_events(tmp_path)
+    assert [r["type"] for r in records] == ["start", "profile_updated", "stop"]
+    assert records[0]["data"]["version"] == "1.2.3"
+    assert records[1]["data"]["tick_id"] == 1
+    assert records[1]["data"]["config"]["scenes"]["work"]["playlist"] == "NEW"
+    assert records[2]["data"] == {"reason": "user_quit"}
+
+
+def test_scheduler_stop_waits_for_active_tick_to_finish(tmp_path: Path) -> None:
+    store, _ = _make_config_store(tmp_path)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def on_schedule(engine: FakeEngine, paused: bool, manual_requested: bool) -> Any:
+        entered.set()
+        assert release.wait(5)
+        return make_tick_trace().schedule
+
+    scheduler = Scheduler(
+        store,
+        JsonlEventLogger(str(tmp_path)),
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+        engine_factory=lambda cfg: FakeEngine(cfg, on_schedule=on_schedule),
+        tick_interval=0.01,
+    )
+    scheduler.initialize()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            scheduler.start()
+            assert entered.wait(5)
+            stopping = pool.submit(scheduler.stop)
+            with pytest.raises(FutureTimeoutError):
+                stopping.result(timeout=0.1)
+            assert scheduler.last_tick_trace is None
+            release.set()
+            stopping.result(timeout=5)
+        finally:
+            release.set()
+            scheduler.stop()
+
+    assert scheduler.last_tick_trace is not None
+    assert scheduler.last_tick_trace.tick_id == 1
+
+
+def test_stop_with_timeout_records_reason_once_even_when_worker_is_blocked(tmp_path: Path) -> None:
+    store, _ = _make_config_store(tmp_path)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def on_schedule(engine: FakeEngine, paused: bool, manual_requested: bool) -> Any:
+        entered.set()
+        release.wait(5.0)
+        return make_tick_trace().schedule
+
+    scheduler = Scheduler(
+        store,
+        JsonlEventLogger(str(tmp_path), session_id="shutdown01"),
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+        engine_factory=lambda cfg: FakeEngine(cfg, on_schedule=on_schedule),
+        tick_interval=0.01,
+    )
+    scheduler.initialize()
+
+    try:
+        scheduler.start()
+        assert entered.wait(5)
+        started_at = time.monotonic()
+        scheduler.stop(reason="os_shutdown", timeout=0.05)
+        elapsed = time.monotonic() - started_at
+        scheduler.stop(reason="app_exit")
+    finally:
+        release.set()
+        if scheduler.thread is not None:
+            scheduler.thread.join(timeout=2)
+
+    assert elapsed < 1.0
+    records = _read_events(tmp_path)
+    assert [(r["session_id"], r["type"], r["data"]) for r in records] == [
+        ("shutdown01", "start", records[0]["data"]),
+        ("shutdown01", "stop", {"reason": "os_shutdown"}),
+    ]
+
+
+def test_scheduler_rebuilds_fresh_engine_when_replacement_migration_fails(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    store, profile = _make_config_store(tmp_path)
+    created: list[FakeEngine] = []
+    first_tick = threading.Event()
+
+    def factory(cfg: SchedulerConfig) -> FakeEngine:
+        engine = FakeEngine(cfg, fail_prepare=len(created) == 0)
+        created.append(engine)
+        return engine
+
+    scheduler = Scheduler(
+        store,
+        JsonlEventLogger(str(tmp_path), session_id="rebuild00001"),
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+        engine_factory=factory,
+        tick_interval=0.01,
+    )
+    scheduler.add_tick_listener(lambda _trace: first_tick.set())
+    scheduler.initialize()
+    original_engine = scheduler.engine
+
+    updated = profile.model_copy(deep=True)
+    updated.scenes["work"].playlist = "NEW"
+    store.replace_profile(updated)
+
+    caplog.set_level(logging.ERROR, logger="Tunalo.Core")
+    try:
+        scheduler.start()
+        assert first_tick.wait(5)
+    finally:
+        scheduler.stop()
+
+    assert scheduler.engine is not original_engine
+    assert scheduler.last_tick_trace is not None
+    assert scheduler.last_tick_trace.schedule.action.target_playlist == "NEW"
+    assert any("Failed to migrate engine state" in record.getMessage() for record in caplog.records)
+    records = _read_events(tmp_path)
+    assert [r["type"] for r in records] == ["start", "profile_updated", "stop"]
+    assert records[1]["data"]["config"]["scenes"]["work"]["playlist"] == "NEW"
+
+
+def test_scheduler_auto_resume_persists_emits_event_and_isolates_hook_failure(tmp_path: Path) -> None:
+    store, _ = _make_config_store(tmp_path)
+    now = [1000.0]
+    hook_calls: list[int] = []
+    resumed_tick = threading.Event()
+    state_store = PersistedStateStore(tmp_path / "state.json")
+
+    def failing_hook() -> None:
+        hook_calls.append(1)
+        raise RuntimeError("hook failed")
+
+    scheduler = Scheduler(
+        store,
+        JsonlEventLogger(str(tmp_path), session_id="autoresume01"),
+        state_store=state_store,
+        engine_factory=FakeEngine,
+        tick_interval=0.01,
+        clock=lambda: now[0],
+    )
+    scheduler.on_auto_resume = failing_hook
+    scheduler.add_tick_listener(lambda _trace: resumed_tick.set())
+    scheduler.initialize()
+    scheduler.pause(60)
+    assert state_store.load().paused is True
+
+    now[0] = 1061.0
+    try:
+        scheduler.start()
+        assert resumed_tick.wait(5)
+    finally:
+        scheduler.stop()
+
+    assert hook_calls == [1]
+    assert scheduler.paused is False
+    assert state_store.load().paused is False
+    assert [r["type"] for r in _read_events(tmp_path)] == ["pause", "start", "resume", "stop"]
+
+
+def test_scheduler_isolates_failing_tick_listener(tmp_path: Path) -> None:
+    store, _ = _make_config_store(tmp_path)
+    done = threading.Event()
+    seen: list[int] = []
+
+    def bad_listener(_trace: TickTrace) -> None:
+        raise RuntimeError("listener boom")
+
+    def good_listener(trace: TickTrace) -> None:
+        seen.append(trace.tick_id)
+        done.set()
+
+    scheduler = Scheduler(
+        store,
+        JsonlEventLogger(str(tmp_path)),
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+        engine_factory=FakeEngine,
+        tick_interval=0.01,
+    )
+    scheduler.add_tick_listener(bad_listener)
+    scheduler.add_tick_listener(good_listener)
+    scheduler.initialize()
+
+    try:
+        scheduler.start()
+        assert done.wait(5)
+    finally:
+        scheduler.stop()
+
+    assert seen
+
+
+def test_scheduler_persists_and_restores_weather_habituation_and_pause_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable = make_we_dir(tmp_path, [("RAIN", ("one",)), ("WORK", ("two",))])
+    initial = Profile.model_validate(
+        {
+            "wallpaper_engine_path": str(executable),
+            "weather": {"location": {"latitude": 31, "longitude": 121}},
+            "scenes": {
+                "rain": {"name": "雨天", "situation": {"weather": ["rain"]}, "playlist": "RAIN"},
+                "work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"},
+            },
+        }
+    )
+    ProfileStore(str(tmp_path)).commit(initial)
     manager = ConfigStore(str(tmp_path))
     manager.load_initial_profile()
+    state_store = PersistedStateStore(tmp_path / "state.json")
 
-    commands: Queue[tuple[list[str], threading.Event]] = Queue()
-    releases: list[threading.Event] = []
-    weather_threads: list[threading.Thread] = []
-    release_weather = threading.Event()
+    monkeypatch.setattr(
+        "core.sensors.weather.fetch_weather",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
+    )
+
+    base = datetime(2026, 12, 18, 9, 0)
+
+    def drizzle_at(hours: float) -> Context:
+        return Context(time=(base + timedelta(hours=hours)).timetuple(), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
+
+    event_logger = JsonlEventLogger(str(tmp_path), session_id="weather00001")
+    first = Scheduler(manager, event_logger, app_version="1.2.3", state_store=state_store)
+    first.initialize()
+    assert first.engine is not None
+    fresh_claim = first.engine.selector.select(drizzle_at(0)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
+    aged_claim = first.engine.selector.select(drizzle_at(12)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
+
+    first.pause(60)
+    first.resume()
+
+    persisted = state_store.load()
+    assert persisted.paused is False
+    assert "weather" in persisted.engine
+
+    restored = Scheduler(manager, event_logger, app_version="1.2.3", state_store=state_store)
+    restored.initialize()
+    assert restored.engine is not None
+    restored_claim = restored.engine.selector.select(drizzle_at(19)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
+
+    assert not restored.paused
+    assert 0.0 < restored_claim < aged_claim < fresh_claim
+
+
+def test_scheduler_real_engine_smoke_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="Tunalo.Actions")
+    store, _ = _make_config_store(tmp_path)
+    commands: list[list[str]] = []
 
     class Process:
         def __init__(self, args: list[str], **kwargs: object) -> None:
-            self.returncode = returncode
-            self.args = args
+            self.returncode = 0
+            commands.append(list(args))
 
         def wait(self, timeout: float) -> int:
-            release = threading.Event()
-            releases.append(release)
-            commands.put((self.args, release))
-            assert release.wait(5)
-            return self.returncode
-
-    class WeatherResponse:
-        status_code = 200
-
-        def json(self) -> dict[str, object]:
-            return {"current": {"weather_code": 0}}
-
-    def request_weather(*args: object, **kwargs: object) -> WeatherResponse:
-        weather_threads.append(threading.current_thread())
-        assert release_weather.wait(5)
-        return WeatherResponse()
-
-    def open_state(path: str, mode: str = "r", *, encoding: str | None = None) -> TextIO:
-        return open(tmp_path / "state.json", mode, encoding=encoding)
+            return 0
 
     monkeypatch.setattr("core.runtime.executor.subprocess.Popen", Process)
-    monkeypatch.setattr("integrations.openmeteo.requests.get", request_weather)
     monkeypatch.setattr("win32gui.GetForegroundWindow", lambda: 0)
     monkeypatch.setattr("ctypes.windll.shell32.SHQueryUserNotificationState", lambda pointer: 0)
     monkeypatch.setattr("psutil.cpu_percent", lambda: 0.0)
-    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
+    monkeypatch.setattr(
+        "core.sensors.weather.fetch_weather",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
+    )
 
-    event_logger = JsonlEventLogger(str(tmp_path))
+    event_logger = JsonlEventLogger(str(tmp_path), session_id="smoke0000001")
     history = ScheduleHistoryStore()
-    observed: list[tuple[TickTrace, str, int]] = []
-
-    def observe(trace: TickTrace) -> None:
-        current = manager.get_profile()
-        assert current is not None
-        observed.append((trace, current.scenes["work"].playlist, threading.get_ident()))
-
-    scheduler = Scheduler(manager, event_logger, app_version="1.2.3")
-    scheduler.add_tick_listener(ActionEventWriter(event_logger, scene_name_resolver=manager.get_scene_name).on_tick)
+    tick_done = threading.Event()
+    scheduler = Scheduler(
+        store,
+        event_logger,
+        app_version="1.2.3",
+        state_store=PersistedStateStore(tmp_path / "state.json"),
+        tick_interval=0.01,
+    )
+    scheduler.add_tick_listener(ActionEventWriter(event_logger, scene_name_resolver=store.get_scene_name).on_tick)
     scheduler.add_tick_listener(history.update)
-    scheduler.add_tick_listener(observe)
+    scheduler.add_tick_listener(lambda _trace: tick_done.set())
     scheduler.initialize()
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        try:
-            scheduler.start()
-            first_command, release_first = commands.get(timeout=5)
-            assert first_command[-1] == "WORK"
-            assert scheduler.last_tick_trace is None
-            assert history.read_window() == ()
-            assert not any(record.name == "Tunalo.Actions" for record in caplog.records)
-            release_weather.set()
-            for worker in weather_threads:
-                worker.join(timeout=1)
-                assert not worker.is_alive()
+    try:
+        scheduler.start()
+        assert tick_done.wait(5)
+    finally:
+        scheduler.stop()
 
-            replacement = profile.model_copy(deep=True)
-            replacement.scenes["work"].playlist = "NEW"
-            assert manager.replace_profile(replacement) == replacement
-            current_after_replace = manager.get_profile()
-            assert current_after_replace is not None
-            assert current_after_replace.scenes["work"].playlist == "NEW"
-            release_first.set()
-
-            deadline = time.monotonic() + 5
-            while scheduler.last_tick_trace is None and time.monotonic() < deadline:
-                time.sleep(0.005)
-            first_trace = scheduler.last_tick_trace
-            assert first_trace is not None
-            first_schedule = first_trace.schedule
-            assert first_schedule.context.weather is not None
-            assert first_schedule.context.weather.last_success_at is None
-            assert first_schedule.context.sun_times is not None
-            assert any(signal.fit != 0 for signal in first_schedule.selection.evaluations[Dimension.TIME].signals.values())
-            assert first_schedule.mode_evaluation.factual_playlist.status == FactualPlaylistStatus.NO_PLAYLIST
-
-            second_command, release_second = commands.get(timeout=5)
-            assert second_command[-1] == "NEW"
-            assert [trace.tick_id for trace in history.read_window()] == [1]
-            assert first_schedule.action.target_playlist == "WORK"
-
-            stop_started = threading.Event()
-
-            def stop() -> None:
-                stop_started.set()
-                scheduler.stop()
-
-            stopping = executor.submit(stop)
-            assert stop_started.wait(5)
-            with pytest.raises(FutureTimeoutError):
-                stopping.result(timeout=2.1)
-            release_second.set()
-            stopping.result(timeout=5)
-        finally:
-            scheduler.stop_event.set()
-            release_weather.set()
-            for release in releases:
-                release.set()
-            scheduler.stop()
-            for worker in weather_threads:
-                worker.join(timeout=5)
-                assert not worker.is_alive()
-
+    assert commands and commands[0][-1] == "WORK"
     traces = history.read_window()
-    assert [trace.tick_id for trace in traces] == [1, 2]
-    assert [trace.schedule.action.target_playlist for trace in traces] == ["WORK", "NEW"]
-    assert all(trace.schedule.action.executed == (returncode == 0) for trace in traces)
-    assert all(trace.schedule.action.error == {0: None, 1: "exit_code:1"}[returncode] for trace in traces)
-    assert [trace.tick_id for trace, _, _ in observed] == [1, 2]
-    assert observed[1][1] == "NEW"
-    second_weather = observed[1][0].schedule.context.weather
-    assert second_weather is not None
-    assert second_weather.last_success_at is not None
-    assert second_weather.type == WeatherType.CLEAR
-    assert second_weather.source_fingerprint == first_schedule.context.weather.source_fingerprint
-    assert first_schedule.context.weather.last_success_at is None
-    assert "test-key" not in repr(traces)
-    assert scheduler.thread is not None
-    assert {thread_id for _, _, thread_id in observed} == {scheduler.thread.ident}
-    assert scheduler.thread.ident != threading.get_ident()
-    assert not scheduler.thread.is_alive()
-    assert not scheduler.running
-
-    records = [json.loads(line) for path in sorted(tmp_path.glob("events-*.jsonl")) for line in path.read_text(encoding="utf-8").splitlines()]
-    action_type = "scenes_applied" if returncode == 0 else "actuation_failed"
-    assert [record["type"] for record in records] == ["start", action_type, "profile_updated", action_type, "stop"]
-    assert {record["session_id"] for record in records} == {event_logger.session_id}
-    started, first, updated, second, stopped = records
-    assert stopped["data"] == {"reason": "user_quit"}
-    assert updated["data"]["tick_id"] == 1
-    assert [
-        (record["data"]["tick_id"], record["data"]["mode"], record["data"]["selected_scene"], record["data"]["target_playlist"])
-        for record in (first, second)
-    ] == [(1, "recovery", "work", "WORK"), (2, "recovery", "work", "NEW")]
-    assert (
-        started["data"]["version"],
-        started["data"]["config"]["scenes"]["work"]["playlist"],
-        updated["data"]["config"]["scenes"]["work"]["playlist"],
-    ) == ("1.2.3", "WORK", "NEW")
-
-    outcomes = [record for record in caplog.records if record.name == "Tunalo.Actions"]
-    expected_level = logging.INFO if returncode == 0 else logging.WARNING
-    assert [record.levelno for record in outcomes] == [expected_level, expected_level]
-    failure = ("error='exit_code:1'",) if returncode else ()
-    for record, expected in zip(
-        outcomes,
-        [
-            ("tick_id=1", "target_playlist='WORK'"),
-            ("tick_id=2", "target_playlist='NEW'"),
-        ],
-        strict=True,
-    ):
-        assert all(
-            fragment in record.getMessage()
-            for fragment in (
-                *expected,
-                "mode=recovery",
-                f"executed={returncode == 0}",
-                "selected_scene='工作'",
-                "probabilities={'工作': 1.0}",
-                *failure,
-            )
-        )
+    assert traces
+    first = traces[0].schedule
+    assert first.mode_evaluation.factual_playlist.status == FactualPlaylistStatus.NO_PLAYLIST
+    assert first.context.sun_times is not None
+    assert first.action.executed is True
+    assert first.action.target_playlist == "WORK"
+    event_types = [r["type"] for r in _read_events(tmp_path)]
+    assert event_types[0] == "start"
+    assert "scenes_applied" in event_types
+    assert event_types[-1] == "stop"
+    assert any(record.name == "Tunalo.Actions" and "target_playlist='WORK'" in record.getMessage() for record in caplog.records)
 
 
 def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather_is_unavailable(
@@ -278,198 +539,8 @@ def test_paused_engine_senses_local_sun_times_and_replaces_location_when_weather
         assert not worker.is_alive()
 
 
-def test_stop_with_timeout_records_reason_once_even_when_worker_is_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    executable = tmp_path / "wallpaper64.exe"
-    executable.touch()
-    (tmp_path / "config.json").write_text(
-        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["one"]}]}}}),
-        encoding="utf-8",
-    )
-    initial = Profile.model_validate(
-        {
-            "wallpaper_engine_path": str(executable),
-            "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
-        }
-    )
-    ProfileStore(str(tmp_path)).commit(initial)
-    config_store = ConfigStore(str(tmp_path))
-    config_store.load_initial_profile()
-
-    def open_state(_path: str, mode: str = "r", *, encoding: str | None = None) -> TextIO:
-        return open(tmp_path / "state.json", mode, encoding=encoding)
-
-    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
-    monkeypatch.setattr(
-        "core.sensors.weather.fetch_weather",
-        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
-    )
-
-    event_logger = JsonlEventLogger(str(tmp_path), session_id="shutdown01")
-    scheduler = Scheduler(config_store, event_logger, app_version="1.2.3")
-    scheduler.initialize()
-
-    release = threading.Event()
-    worker = threading.Thread(target=release.wait, args=(5.0,), daemon=True)
-    worker.start()
-    scheduler.running = True
-    scheduler.thread = worker
-
-    try:
-        started_at = time.monotonic()
-        scheduler.stop(reason="os_shutdown", timeout=0.05)
-        elapsed = time.monotonic() - started_at
-        scheduler.stop(reason="app_exit")
-    finally:
-        release.set()
-        worker.join(timeout=1)
-
-    assert elapsed < 1.0
-    records = [json.loads(line) for line in next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8").splitlines()]
-    assert [(record["session_id"], record["type"], record["data"]) for record in records] == [
-        ("shutdown01", "stop", {"reason": "os_shutdown"}),
-    ]
-
-
-def test_scheduler_rebuilds_fresh_engine_when_replacement_migration_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    executable = tmp_path / "wallpaper64.exe"
-    executable.touch()
-    (tmp_path / "config.json").write_text(
-        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["one"]}, {"name": "NEW", "items": ["two"]}]}}}),
-        encoding="utf-8",
-    )
-    initial = Profile.model_validate(
-        {
-            "wallpaper_engine_path": str(executable),
-            "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
-        }
-    )
-    ProfileStore(str(tmp_path)).commit(initial)
-    manager = ConfigStore(str(tmp_path))
-    manager.load_initial_profile()
-
-    executed_commands: list[list[str]] = []
-
-    class Process:
-        def __init__(self, args: list[str], **kwargs: object) -> None:
-            self.returncode = 0
-            executed_commands.append(args)
-
-        def wait(self, timeout: float) -> int:
-            return 0
-
-    def open_state(path: str, mode: str = "r", *, encoding: str | None = None) -> TextIO:
-        return open(tmp_path / "state.json", mode, encoding=encoding)
-
-    monkeypatch.setattr("core.runtime.executor.subprocess.Popen", Process)
-    monkeypatch.setattr("core.runtime.executor.WEExecutor.keep_alive", lambda self: None)
-    monkeypatch.setattr("win32gui.GetForegroundWindow", lambda: 0)
-    monkeypatch.setattr("ctypes.windll.shell32.SHQueryUserNotificationState", lambda pointer: 0)
-    monkeypatch.setattr("psutil.cpu_percent", lambda: 0.0)
-    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
-    monkeypatch.setattr(
-        "core.sensors.weather.fetch_weather",
-        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
-    )
-
-    event_logger = JsonlEventLogger(str(tmp_path), session_id="rebuild00001")
-    scheduler = Scheduler(manager, event_logger, app_version="1.2.3")
-    scheduler.initialize()
-    original_engine = scheduler.engine
-
-    def broken_prepare(config: SchedulerConfig) -> object:
-        raise RuntimeError("migration failed")
-
-    monkeypatch.setattr(original_engine, "prepare_replacement", broken_prepare)
-
-    updated = initial.model_copy(deep=True)
-    updated.scenes["work"].playlist = "NEW"
-    manager.replace_profile(updated)
-
-    caplog.set_level(logging.ERROR, logger="Tunalo.Core")
-    try:
-        scheduler.start()
-        deadline = time.monotonic() + 5
-        while scheduler.last_tick_trace is None and time.monotonic() < deadline:
-            time.sleep(0.01)
-    finally:
-        scheduler.stop()
-
-    assert scheduler.engine is not original_engine
-    assert scheduler._applied_revision == 2
-    assert scheduler.last_tick_trace is not None
-    assert scheduler.last_tick_trace.schedule.action.target_playlist == "NEW"
-    assert any(cmd[-1] == "NEW" for cmd in executed_commands)
-    assert any("Failed to migrate engine state" in record.getMessage() for record in caplog.records)
-    records = [json.loads(line) for line in next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8").splitlines()]
-    assert [record["type"] for record in records] == ["start", "profile_updated", "stop"]
-    assert records[1]["data"]["config"]["scenes"]["work"]["playlist"] == "NEW"
-
-
-def test_scheduler_persists_and_restores_weather_habituation_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    executable = tmp_path / "wallpaper64.exe"
-    executable.touch()
-    (tmp_path / "config.json").write_text(
-        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "RAIN", "items": ["one"]}, {"name": "WORK", "items": ["two"]}]}}}),
-        encoding="utf-8",
-    )
-    initial = Profile.model_validate(
-        {
-            "wallpaper_engine_path": str(executable),
-            "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {
-                "rain": {"name": "雨天", "situation": {"weather": ["rain"]}, "playlist": "RAIN"},
-                "work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"},
-            },
-        }
-    )
-    ProfileStore(str(tmp_path)).commit(initial)
-    manager = ConfigStore(str(tmp_path))
-    manager.load_initial_profile()
-    state_file = tmp_path / "state.json"
-
-    def open_state(_path: str, mode: str = "r", *, encoding: str | None = None) -> TextIO:
-        return open(state_file, mode, encoding=encoding)
-
-    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
-    monkeypatch.setattr(
-        "core.sensors.weather.fetch_weather",
-        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
-    )
-
-    base = datetime(2026, 12, 18, 9, 0)
-
-    def drizzle_at(hours: float) -> Context:
-        return Context(time=(base + timedelta(hours=hours)).timetuple(), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
-
-    event_logger = JsonlEventLogger(str(tmp_path), session_id="weather00001")
-    first = Scheduler(manager, event_logger, app_version="1.2.3")
-    first.initialize()
-    fresh_claim = first.engine.selector.select(drizzle_at(0)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
-    aged_claim = first.engine.selector.select(drizzle_at(12)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
-    first.engine.save_persisted_state()
-
-    first.pause(60)
-    first.resume()
-
-    restored = Scheduler(manager, event_logger, app_version="1.2.3")
-    restored.initialize()
-    restored_claim = restored.engine.selector.select(drizzle_at(19)).evaluations[Dimension.WEATHER].signal_for(Weather.RAIN).claim
-
-    assert not restored.paused
-    assert 0.0 < restored_claim < aged_claim < fresh_claim
-
-
 def _stub_engine_boundaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *playlists: str) -> tuple[str, list[list[str]]]:
-    executable = tmp_path / "wallpaper64.exe"
-    executable.touch()
-    (tmp_path / "config.json").write_text(
-        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": name, "items": ["item-1"]} for name in playlists]}}}),
-        encoding="utf-8",
-    )
+    executable = make_we_dir(tmp_path, [(name, ("item-1",)) for name in playlists])
     commands: list[list[str]] = []
 
     class Process:
@@ -523,3 +594,35 @@ def test_engine_preserves_distinct_identities_when_scene_and_evergreen_share_a_p
     assert result.action.executed is True
     assert result.action.selected_scene in {"work", "ev_shared"}
     assert commands[-1][-1] == "SHARED"
+
+
+@pytest.mark.parametrize(
+    "lat, lon, pause_on_fullscreen, expected_keys",
+    [
+        (None, None, False, {"window", "idle", "cpu", "time"}),
+        (31.23, None, True, {"window", "idle", "cpu", "time", "fullscreen"}),
+        (None, 121.47, True, {"window", "idle", "cpu", "time", "fullscreen"}),
+        (31.23, 121.47, False, {"window", "idle", "cpu", "time", "weather", "sun_times"}),
+        (31.23, 121.47, True, {"window", "idle", "cpu", "time", "fullscreen", "weather", "sun_times"}),
+    ],
+)
+def test_engine_registers_optional_sensors_explicitly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lat: float | None,
+    lon: float | None,
+    pause_on_fullscreen: bool,
+    expected_keys: set[str],
+) -> None:
+    executable = tmp_path / "wallpaper64.exe"
+    executable.touch()
+    monkeypatch.setattr("psutil.cpu_percent", lambda: 0.0)
+    config = SchedulerConfig(
+        wallpaper_engine_path=str(executable),
+        evaluators=EvaluatorsConfig(weather=WeatherEvaluatorConfig(lat=lat, lon=lon)),
+        disturbance=DisturbanceConfig(pause_on_fullscreen=pause_on_fullscreen),
+    )
+
+    replacement = Engine._build_components(config)
+
+    assert set(replacement.context_manager.export_state().keys()) == expected_keys

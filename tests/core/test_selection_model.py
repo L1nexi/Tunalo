@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -9,7 +10,6 @@ from configurations.runtime_models import (
     MatchingConfig,
     SeasonEvaluatorConfig,
     TimeEvaluatorConfig,
-    WeatherEvaluatorConfig,
 )
 from core.evaluators import ActivityEvaluator, SeasonEvaluator, TimeEvaluator, WeatherEvaluator
 from core.models.context import Context, WeatherData, WindowData
@@ -278,23 +278,25 @@ def test_selector_export_and_import_state_preserves_selection_behavior() -> None
         return Selector(
             {RAIN: Situation(weather=[Weather.RAIN]), WORK: Situation(activity=[Activity.WORK])},
             [
-                ActivityEvaluator(ActivityEvaluatorConfig(matchers=[{"source": "process", "match": "exact", "pattern": "code", "tag": "work"}])),
+                ActivityEvaluator(ActivityEvaluatorConfig(matchers=[{"source": "process", "pattern": "code", "tag": "work"}])),
                 TimeEvaluator(TimeEvaluatorConfig()),
                 SeasonEvaluator(SeasonEvaluatorConfig()),
-                WeatherEvaluator(WeatherEvaluatorConfig()),
+                WeatherEvaluator(),
             ],
             MatchingConfig(preference_tiers=[["weather"], ["activity"]]),
         )
 
+    base = datetime(2026, 12, 18, 9, 0)
     original = make_selector()
-    context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
-    for _ in range(90):
-        original.select(context)
+    for tick in range(90):
+        obs_time = (base + timedelta(seconds=tick)).timetuple()
+        original.select(Context(time=obs_time, window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE)))
 
     restored = make_selector()
     restored.import_state(original.export_state())
 
-    next_context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
+    later = (base + timedelta(hours=12)).timetuple()
+    next_context = Context(time=later, window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))
     assert original.select(next_context) == restored.select(next_context)
 
 

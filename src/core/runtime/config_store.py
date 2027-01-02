@@ -13,6 +13,19 @@ from configurations.runtime_models import SchedulerConfig
 from core.runtime.we_config import WEConfigProber
 from core.runtime.we_path import validate_wallpaper_engine_path
 
+
+def _validate_wallpaper_engine(we_exe_path: str) -> None:
+    """Verify the Wallpaper Engine executable and config.json are usable.
+
+    Raises:
+        ValueError: If the Wallpaper Engine executable cannot be resolved.
+        WEConfigReadError: If Wallpaper Engine configuration cannot be read.
+    """
+    if validate_wallpaper_engine_path(we_exe_path) is None:
+        raise ValueError("wallpaper_engine_executable_not_found")
+    WEConfigProber(we_exe_path).check_readable()
+
+
 logger = logging.getLogger("Tunalo.Config")
 
 type ProfileChangeListener = Callable[[Profile], None]
@@ -71,12 +84,14 @@ class ConfigStore(ConfigReader):
         config_dir: str,
         *,
         on_profile_published: ProfileChangeListener | None = None,
+        we_validator: Callable[[str], None] = _validate_wallpaper_engine,
     ) -> None:
         self._store = ProfileStore(config_dir)
         self._snapshot: _PublishedProfile | None = None
         self._write_lock = threading.Lock()
         self._snapshot_lock = threading.Lock()
         self._on_profile_published = on_profile_published
+        self._we_validator = we_validator
 
     @property
     def revision(self) -> int:
@@ -202,16 +217,14 @@ class ConfigStore(ConfigReader):
         return committed.model_copy(deep=True)
 
     def _compile(self, profile: Profile) -> SchedulerConfig:
-        """Compile a Profile after checking WE executable and playlist counts.
+        """Compile a Profile after validating the configured Wallpaper Engine path.
 
         Raises:
             ValueError: If the Wallpaper Engine executable cannot be resolved.
             WEConfigReadError: If Wallpaper Engine configuration cannot be read.
         """
-        if validate_wallpaper_engine_path(profile.wallpaper_engine_path) is None:
-            raise ValueError("wallpaper_engine_executable_not_found")
-        item_counts = WEConfigProber(profile.wallpaper_engine_path).probe_item_counts()
-        return ProfileCompiler.compile(profile, playlist_item_counts=item_counts)
+        self._we_validator(profile.wallpaper_engine_path)
+        return ProfileCompiler.compile(profile)
 
     def _commit(self, profile: Profile) -> tuple[Profile, SchedulerConfig]:
         """Compile and persist one Profile update.

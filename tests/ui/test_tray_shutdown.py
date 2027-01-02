@@ -1,90 +1,93 @@
 from __future__ import annotations
 
-import getpass
-import json
-from pathlib import Path
+from collections.abc import Callable
+from typing import Any
 
-import pystray
-import pytest
-import requests
-
-from app.event_logger import JsonlEventLogger
-from configurations.profile import Profile
-from configurations.profile_store import ProfileStore
-from core.runtime.config_store import ConfigStore
-from core.runtime.scheduler import Scheduler
-from ui.tray import TrayIcon
-
-WM_QUERYENDSESSION = 0x0011
-WM_ENDSESSION = 0x0016
+from core.models.trace import TickTrace
+from core.runtime.scheduler import StopReason
+from ui.i18n import Translator
+from ui.tray import _OS_SHUTDOWN_JOIN_TIMEOUT, TrayIcon
 
 
-def _tray(tmp_path: Path, *, session_id: str = "tray00000001") -> tuple[TrayIcon, Scheduler]:
-    scheduler = Scheduler(ConfigStore(str(tmp_path)), JsonlEventLogger(str(tmp_path), session_id=session_id))
-    return TrayIcon(scheduler), scheduler
+class FakeTrayScheduler:
+    def __init__(self) -> None:
+        self.paused = False
+        self.stopping = False
+        self.last_tick_trace: TickTrace | None = None
+        self.on_auto_resume: Callable[[], None] | None = None
+        self.stop_calls: list[tuple[StopReason, float | None]] = []
+
+    def pause(self, seconds: int | None = None) -> None:
+        self.paused = True
+
+    def resume(self) -> None:
+        self.paused = False
+
+    def get_pause_remaining(self) -> float | None:
+        return None
+
+    def apply_current_match_now(self) -> None:
+        pass
+
+    def stop(self, *, reason: StopReason = "user_quit", timeout: float | None = None) -> None:
+        self.stop_calls.append((reason, timeout))
 
 
-def test_query_end_session_allows_shutdown_without_stopping_scheduler(tmp_path: Path) -> None:
-    tray, scheduler = _tray(tmp_path)
-    scheduler.running = True
+class FakeIconBackend:
+    def __init__(self, _name: str, icon: Any, _title: str, _menu: Any) -> None:
+        self.icon = icon
+        self.stopped = False
 
-    result = tray.icon._message_handlers[WM_QUERYENDSESSION](0, 0)
+    def notify(self, message: str, title: str | None = None) -> None:
+        pass
 
-    assert result == 1
-    assert scheduler.running is True
-    assert list(tmp_path.glob("events-*.jsonl")) == []
+    def update_menu(self) -> None:
+        pass
 
+    def stop(self) -> None:
+        self.stopped = True
 
-def test_end_session_cancelled_does_not_stop_scheduler_or_icon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    tray, scheduler = _tray(tmp_path)
-    scheduler.running = True
-    stopped_icon: list[bool] = []
-    monkeypatch.setattr(pystray.Icon, "stop", lambda self: stopped_icon.append(True))
-
-    tray.icon._message_handlers[WM_ENDSESSION](0, 0)
-
-    assert scheduler.running is True
-    assert stopped_icon == []
-    assert list(tmp_path.glob("events-*.jsonl")) == []
+    def run(self) -> None:
+        pass
 
 
-def test_end_session_confirmed_stops_scheduler_with_os_shutdown_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    executable = tmp_path / "wallpaper64.exe"
-    executable.touch()
-    (tmp_path / "config.json").write_text(
-        json.dumps({getpass.getuser(): {"general": {"playlists": [{"name": "WORK", "items": ["one"]}]}}}),
-        encoding="utf-8",
+def _make_tray() -> tuple[TrayIcon, FakeTrayScheduler, FakeIconBackend]:
+    scheduler = FakeTrayScheduler()
+    created: list[FakeIconBackend] = []
+
+    def icon_factory(name: str, icon: Any, title: str, menu: Any) -> FakeIconBackend:
+        backend = FakeIconBackend(name, icon, title, menu)
+        created.append(backend)
+        return backend
+
+    tray = TrayIcon(
+        scheduler,
+        translator=Translator("en"),
+        icon_factory=icon_factory,
+        icon_loader=lambda paused: f"icon:{paused}",
     )
-    initial = Profile.model_validate(
-        {
-            "wallpaper_engine_path": str(executable),
-            "weather": {"location": {"latitude": 31, "longitude": 121}},
-            "scenes": {"work": {"name": "工作", "situation": {"activity": ["work"]}, "playlist": "WORK"}},
-        }
-    )
-    ProfileStore(str(tmp_path)).commit(initial)
-    config_store = ConfigStore(str(tmp_path))
-    config_store.load_initial_profile()
+    return tray, scheduler, created[0]
 
-    def open_state(_path: str, mode: str = "r", *, encoding: str | None = None):
-        return open(tmp_path / "state.json", mode, encoding=encoding)
 
-    monkeypatch.setattr("core.state.persisted.open", open_state, raising=False)
-    monkeypatch.setattr(
-        "core.sensors.weather.fetch_weather",
-        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
-    )
+def test_query_end_session_allows_shutdown_without_stopping_scheduler() -> None:
+    tray, scheduler, icon = _make_tray()
 
-    scheduler = Scheduler(config_store, JsonlEventLogger(str(tmp_path), session_id="shutdown0001"))
-    scheduler.initialize()
-    tray = TrayIcon(scheduler)
-    scheduler.running = True
-    stopped_icon: list[bool] = []
-    monkeypatch.setattr(pystray.Icon, "stop", lambda self: stopped_icon.append(True))
+    assert tray.handle_query_end_session(0, 0) == 1
+    assert scheduler.stop_calls == []
+    assert icon.stopped is False
 
-    tray.icon._message_handlers[WM_ENDSESSION](1, 0)
 
-    assert scheduler.running is False
-    assert stopped_icon == [True]
-    record = json.loads(next(tmp_path.glob("events-*.jsonl")).read_text(encoding="utf-8"))
-    assert (record["session_id"], record["type"], record["data"]) == ("shutdown0001", "stop", {"reason": "os_shutdown"})
+def test_end_session_cancelled_does_not_stop_scheduler_or_icon() -> None:
+    tray, scheduler, icon = _make_tray()
+
+    assert tray.handle_end_session(0, 0) == 0
+    assert scheduler.stop_calls == []
+    assert icon.stopped is False
+
+
+def test_end_session_confirmed_stops_scheduler_with_os_shutdown_reason_and_timeout() -> None:
+    tray, scheduler, icon = _make_tray()
+
+    assert tray.handle_end_session(1, 0) == 0
+    assert scheduler.stop_calls == [("os_shutdown", _OS_SHUTDOWN_JOIN_TIMEOUT)]
+    assert icon.stopped is True

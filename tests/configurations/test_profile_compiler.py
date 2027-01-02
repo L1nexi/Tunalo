@@ -31,13 +31,13 @@ def profile(**overrides) -> Profile:
     return Profile.model_validate(values | overrides)
 
 
-def selector_for(user_profile: Profile, counts: dict[str, int]) -> Selector:
-    config = ProfileCompiler.compile(user_profile, playlist_item_counts=counts)
+def selector_for(user_profile: Profile) -> Selector:
+    config = ProfileCompiler.compile(user_profile)
     evaluators = [
         ActivityEvaluator(config.evaluators.activity),
         TimeEvaluator(config.evaluators.time),
         SeasonEvaluator(config.evaluators.season),
-        WeatherEvaluator(config.evaluators.weather),
+        WeatherEvaluator(),
     ]
     return Selector({scene_id: scene.situation for scene_id, scene in config.scenes.items()}, evaluators, config.matching)
 
@@ -68,8 +68,8 @@ def test_profile_allows_empty_scenes_and_null_location() -> None:
 
 def test_compiled_preference_changes_distribution_using_real_policies():
     base = {"activity": {"work_processes": ["code"]}}
-    unpreferred = selector_for(profile(**base), {})
-    preferred = selector_for(profile(**base, matching={"preference_tiers": [["weather"], ["activity", "season"]]}), {})
+    unpreferred = selector_for(profile(**base))
+    preferred = selector_for(profile(**base, matching={"preference_tiers": [["weather"], ["activity", "season"]]}))
     context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.HEAVY_RAIN))
     for _ in range(600):
         ordinary = unpreferred.select(context)
@@ -79,20 +79,46 @@ def test_compiled_preference_changes_distribution_using_real_policies():
     assert ordinary.evaluations == weather_first.evaluations
 
 
-def test_m20_playlist_name_size_and_many_to_one_binding_do_not_change_scene_probabilities():
+def test_m20_playlist_name_and_many_to_one_binding_do_not_change_scene_probabilities():
     first_profile = profile(activity={"work_processes": ["code"]})
     del first_profile.scenes["summer"]
     second_profile = first_profile.model_copy(deep=True)
     for scene in second_profile.scenes.values():
         scene.playlist = "SHARED"
-    first = selector_for(first_profile, {"WORK": 1, "RAIN": 9000})
-    second = selector_for(second_profile, {"SHARED": 0})
+    first = selector_for(first_profile)
+    second = selector_for(second_profile)
     context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=WeatherType.HEAVY_RAIN))
     for _ in range(600):
         a, b = first.select(context), second.select(context)
     assert a.probabilities == b.probabilities
     assert a.probabilities["rain"] > 0
     assert a.probabilities["day_work"] > 0
+
+
+def test_profile_compiler_maps_runtime_fields_directly():
+    user_profile = profile(
+        disturbance={"startup_grace_seconds": 30, "idle_before_switch_seconds": 45, "cycle_interval_minutes": 10},
+        activity={"work_processes": ["code"], "leisure_title_keywords": ["YouTube"]},
+    )
+    compiled = ProfileCompiler.compile(user_profile)
+
+    assert compiled.timing.startup_delay == 30.0
+    assert compiled.timing.cycle_interval == 600.0
+    assert compiled.disturbance.idle_threshold == 45.0
+    assert compiled.evaluators.weather.lat == 31.23
+    assert compiled.evaluators.weather.lon == 121.47
+    assert [(m.source, m.pattern, m.tag) for m in compiled.evaluators.activity.matchers] == [
+        ("process", "code", "work"),
+        ("title", "YouTube", "leisure"),
+    ]
+
+
+@pytest.mark.parametrize("bad_value", [True, False, "31.23"])
+def test_profile_weather_location_rejects_bool_and_string_coordinates(bad_value: object) -> None:
+    with pytest.raises(ValidationError):
+        profile(weather={"location": {"latitude": bad_value, "longitude": 121.47}})
+    with pytest.raises(ValidationError):
+        profile(weather={"location": {"latitude": 31.23, "longitude": bad_value}})
 
 
 def test_product_defaults_satisfy_stronger_rain_budget_constraint():
@@ -124,11 +150,11 @@ def test_product_defaults_satisfy_stronger_rain_budget_constraint():
 def test_user_activity_rules_replace_defaults_and_classify_all_four_groups(
     activity: dict[str, list[str]], process: str, title: str, expected: str
 ) -> None:
-    selector = selector_for(profile(activity=activity), {})
+    selector = selector_for(profile(activity=activity))
     result = selector.select(Context(window=WindowData(process=process, title=title)))
     assert result.evaluations[Dimension.ACTIVITY].signal_for(Activity(expected)).fit > 0
     # Product-only rules must not sneak into a custom classifier.
-    unrelated = selector_for(profile(activity=activity), {}).select(Context(window=WindowData(process="vlc.exe")))
+    unrelated = selector_for(profile(activity=activity)).select(Context(window=WindowData(process="vlc.exe")))
     activity_eval = unrelated.evaluations[Dimension.ACTIVITY]
     assert activity_eval.signal_for(Activity.WORK).fit == 0
     assert activity_eval.signal_for(Activity.LEISURE).fit == 0
@@ -155,8 +181,8 @@ def test_custom_activity_rules_survive_profile_store_round_trip(tmp_path: Path, 
     restored = store.load()
     assert restored is not None
     context = Context(window=WindowData(process="code.exe"))
-    before = selector_for(current, {}).select(context)
-    after = selector_for(restored, {}).select(context)
+    before = selector_for(current).select(context)
+    after = selector_for(restored).select(context)
     assert after.evaluations[Dimension.ACTIVITY].signals == before.evaluations[Dimension.ACTIVITY].signals
     assert after.evaluations[Dimension.ACTIVITY].signal_for(Activity(supported_item)).fit > 0
 
@@ -175,7 +201,7 @@ def test_absent_or_empty_activity_rules_classify_nothing_after_reload(tmp_path: 
     store.commit(profile(**overrides))
     restored = store.load()
     assert restored is not None
-    selector = selector_for(restored, {})
+    selector = selector_for(restored)
     for window in [WindowData(process="code.exe", title="Visual Studio Code"), WindowData(process="vlc.exe", title="YouTube")]:
         result = selector.select(Context(window=window))
         activity_eval = result.evaluations[Dimension.ACTIVITY]
@@ -246,7 +272,7 @@ def test_v5_profile_without_evergreen_defaults_to_empty_evergreen() -> None:
     assert ProfileCompiler.compile(legacy).evergreen == {}
 
 
-def test_profile_compiler_preserves_evergreen_ids_item_counts_and_float_sum_one() -> None:
+def test_profile_compiler_preserves_evergreen_ids_and_float_sum_one() -> None:
     with_evergreen = profile(
         evergreen={
             "frieren": {"playlist": "FRIEREN", "share": 0.1},
@@ -254,11 +280,11 @@ def test_profile_compiler_preserves_evergreen_ids_item_counts_and_float_sum_one(
             "anime": {"playlist": "ANIME", "share": 0.7},
         }
     )
-    compiled = ProfileCompiler.compile(with_evergreen, playlist_item_counts={"FRIEREN": 12, "PHOTO": 5})
-    assert {key: (entry.playlist, entry.share, entry.item_count) for key, entry in compiled.evergreen.items()} == {
-        "frieren": ("FRIEREN", 0.1, 12),
-        "photo": ("PHOTO", 0.2, 5),
-        "anime": ("ANIME", 0.7, 0),
+    compiled = ProfileCompiler.compile(with_evergreen)
+    assert {key: (entry.playlist, entry.share) for key, entry in compiled.evergreen.items()} == {
+        "frieren": ("FRIEREN", 0.1),
+        "photo": ("PHOTO", 0.2),
+        "anime": ("ANIME", 0.7),
     }
 
 

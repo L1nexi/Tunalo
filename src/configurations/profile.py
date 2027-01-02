@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import math
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
-from core.models.activity_target import normalize_match_text, normalize_process_name
+from configurations.runtime_models import reject_non_numeric_coordinate
+from core.models.context import normalize_match_text, normalize_process_name
 from core.models.selection import Activity, Dimension, Season, TimeOfDay, Weather
 
 
@@ -60,6 +61,11 @@ class WeatherLocationProfile(ProfileModel):
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
 
+    @field_validator("latitude", "longitude", mode="before")
+    @classmethod
+    def validate_coordinate_input(cls, value: Any) -> Any:
+        return reject_non_numeric_coordinate(value)
+
 
 class WeatherProfile(ProfileModel):
     location: WeatherLocationProfile | None = None
@@ -94,11 +100,11 @@ class ActivityProfile(ProfileModel):
     @model_validator(mode="after")
     def reject_conflicting_targets(self) -> Self:
         """Raise ValueError for targets classified as both work and leisure."""
-        process_conflicts = {normalize_process_name(value, case_sensitive=False) for value in self.work_processes} & {
-            normalize_process_name(value, case_sensitive=False) for value in self.leisure_processes
+        process_conflicts = {normalize_process_name(value) for value in self.work_processes} & {
+            normalize_process_name(value) for value in self.leisure_processes
         }
-        title_conflicts = {normalize_match_text(value, case_sensitive=False) for value in self.work_title_keywords} & {
-            normalize_match_text(value, case_sensitive=False) for value in self.leisure_title_keywords
+        title_conflicts = {normalize_match_text(value) for value in self.work_title_keywords} & {
+            normalize_match_text(value) for value in self.leisure_title_keywords
         }
         conflicts = sorted(process_conflicts | title_conflicts)
         if conflicts:

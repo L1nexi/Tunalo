@@ -1,11 +1,14 @@
+from __future__ import annotations
+
 import locale
 import logging
 import os
-from typing import Literal
+from typing import Any, Literal
 
 logger = logging.getLogger("Tunalo.I18n")
 
-type Lang = Literal["zh", "en"]
+type Language = Literal["zh", "en"]
+type Lang = Language
 
 _ZH: dict[str, str] = {
     "status_running": "调度状态: 运行中",
@@ -106,7 +109,8 @@ _TRANSLATIONS: dict[Lang, dict[str, str]] = {
 }
 
 
-def _detect_lang() -> str:
+def detect_system_language() -> Language:
+    """Detect the preferred UI language from environment variables or OS locale."""
     for var in ("LANGUAGE", "LANG", "LC_ALL", "LC_MESSAGES"):
         val = os.environ.get(var, "")
         if val:
@@ -137,52 +141,60 @@ def _validate_translations() -> None:
 
 _validate_translations()
 
-current_lang: str = _detect_lang()
-
-logger.debug("Detected language = %s", current_lang)
-
-_VALID_LANGS: set[str] = set(_TRANSLATIONS)
+_VALID_LANGS: frozenset[str] = frozenset(_TRANSLATIONS)
 
 
-def set_language(lang: str | None) -> None:
-    """Override the current language.``None`` keeps the auto-detected value.
+class Translator:
+    """Stateful localized string lookup scoped to an explicit language instance."""
 
-    A non-null value set the global ``current_lang``.
-    Raises: ValueError if the language is not supported.
-    """
-    global current_lang
-    if lang is None:
-        return
-    if lang not in _VALID_LANGS:
-        raise ValueError(f"Unsupported language {lang!r}; expected one of {sorted(_VALID_LANGS)}")
-    current_lang = lang
-    logger.info("Language overridden to: %s", lang)
+    def __init__(self, lang: Language = "en") -> None:
+        """Initialize the translator for ``lang``.
 
+        Raises:
+            ValueError: If ``lang`` is not a supported language code.
+        """
+        if lang not in _VALID_LANGS:
+            raise ValueError(f"Unsupported language {lang!r}; expected one of {sorted(_VALID_LANGS)}")
+        self._lang: Language = lang
 
-def t(key: str, **kwargs) -> str:
-    """
-    Return the translated text for key.
+    @classmethod
+    def from_system(cls) -> Translator:
+        return cls(detect_system_language())
 
-    Raises:
-        ValueError: If the current language or translation key is invalid.
-        KeyError: If a required format placeholder is missing.
-    """
-    lang_table = _TRANSLATIONS.get(current_lang)
+    @property
+    def lang(self) -> Language:
+        return self._lang
 
-    if lang_table is None:
-        raise ValueError("Unsupported language")
+    def set_language(self, lang: str | None) -> None:
+        """Override the translator language; ``None`` leaves it unchanged.
 
-    text = lang_table.get(key)
+        Raises:
+            ValueError: If a non-null ``lang`` is not supported.
+        """
+        if lang is None:
+            return
+        if lang not in _VALID_LANGS:
+            raise ValueError(f"Unsupported language {lang!r}; expected one of {sorted(_VALID_LANGS)}")
+        self._lang = lang  # type: ignore[assignment]
+        logger.info("Language overridden to: %s", lang)
 
-    if text is None:
-        logger.error("Invalid translation key : %s", key)
-        raise ValueError(f"Invalid translation key {key}")
+    def t(self, key: str, **kwargs: Any) -> str:
+        """Return the translated text for ``key``.
 
-    if kwargs:
-        try:
-            text = text.format(**kwargs)
-        except KeyError:
-            logger.error("Fail to format translation key: %s", text)
-            raise
+        Raises:
+            ValueError: If ``key`` does not exist in the translation table.
+            KeyError: If a required format placeholder is missing.
+        """
+        text = _TRANSLATIONS[self._lang].get(key)
+        if text is None:
+            logger.error("Invalid translation key : %s", key)
+            raise ValueError(f"Invalid translation key {key}")
 
-    return text
+        if kwargs:
+            try:
+                text = text.format(**kwargs)
+            except KeyError:
+                logger.error("Fail to format translation key: %s", text)
+                raise
+
+        return text

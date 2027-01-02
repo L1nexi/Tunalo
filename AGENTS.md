@@ -57,7 +57,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 
 - `scene.py`：定义场景集合 Scenes 和播单绑定 SceneBinding。
 - `situation.py`：定义按维度分组的不可变情境 `Situation`。
-- `context.py`：定义调度器采集的上下文 Context 和对应的 ContextManager。
+- `context.py`：定义调度器采集的上下文 `Context` 与相关值对象。
 - `selection.py`：定义选择模型，即 Evaluator 和 Select 阶段的数据模型，定义维度（`Dimension`）、四类线索（`Cue`）、信号（`Signal`）和维度评估（`DimensionEvaluation`）。
 - `scheduling.py`：定义 Controller 和 Actuator 的数据模型，包括调度器动作、执行模式、时序状态和完整的 `ScheduleResult`。
 - `trace.py`：定义 TickTrace，为 ScheduleResult 扩展时间、编号和暂停信息。
@@ -71,6 +71,7 @@ configurations 处理用户配置 `profile.json` 到运行时模型的编译、�
 最核心的运行时模块，绝大部分业务逻辑都在这里实现。任何对于调度器业务逻辑的讨论、设计、开发和测试都必须在理解 `runtime/` 的基础上进行。具体而言，必须先阅读任务涉及的真实调用链、数据契约和数据流向。
 
 - `config_store.py`：提供 `ConfigStore`、`ConfigSnapshot` 与只读协议 `ConfigReader`，统一管理 Profile 校验、编译、持久化与版本化快照发布。
+- `context_manager.py`：提供 `ContextManager`，管理传感器注册、状态导出／恢复与单 tick 上下文采集。
 - `selector.py`：提供 `Selector`，负责推动 Evaluator 计算各维度信号并计算场景概率分布。
 - `controller.py`：提供 `Controller`，根据执行模式、场景概率、防打扰约束确定本 tick 的 Decision。
 - `timing.py`：由 Controller 持有，根据前后两次场景分布的差异度、轮换冷却间隔进行择时评估。

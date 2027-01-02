@@ -75,6 +75,7 @@ def test_profile_store_failed_replace_preserves_previous_profile(tmp_path):
             store.commit(_profile(playlist="NEW"))
 
     assert store.load() == current
+    assert list(tmp_path.glob(".profile-*.tmp")) == []
 
 
 def test_profile_store_commit_round_trips_minimal_empty_profile(tmp_path: Path) -> None:

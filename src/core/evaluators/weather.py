@@ -5,7 +5,6 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from configurations.runtime_models import WeatherEvaluatorConfig
 from core.evaluators.base import Evaluator
 from core.models.context import Context
 from core.models.selection import Dimension, DimensionEvaluation, Signal, Weather, WeatherDetails
@@ -90,7 +89,7 @@ def _finite_float_or_none(value: object) -> float | None:
 class WeatherEvaluator(Evaluator):
     dimension: Dimension = Dimension.WEATHER
 
-    def __init__(self, config: WeatherEvaluatorConfig) -> None:
+    def __init__(self) -> None:
         self._fresh_since: float | None = None
         self._peak_claim: float = 0.0
         self._last_precip_ts: float | None = None

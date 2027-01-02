@@ -2,16 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.context import get_data_dir
-
 logger = logging.getLogger("Tunalo.State")
-
-_STATE_FILE = os.path.join(get_data_dir(), "state.json")
 
 
 class PersistedState(BaseModel):
@@ -21,21 +17,28 @@ class PersistedState(BaseModel):
     pause_until: float = 0.0
     engine: dict[str, Any] = Field(default_factory=dict)
 
-    @classmethod
-    def load(cls, path: str = _STATE_FILE) -> PersistedState:
+
+class PersistedStateStore:
+    """Read and write ``PersistedState`` snapshots at a configured file path."""
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path)
+
+    def load(self) -> PersistedState:
         try:
-            with open(path, encoding="utf-8") as f:
-                return cls.model_validate(json.load(f))
+            with self._path.open(encoding="utf-8") as f:
+                return PersistedState.model_validate(json.load(f))
         except FileNotFoundError:
             logger.info("state.json not found, starting with default state.")
-            return cls()
+            return PersistedState()
         except Exception:
             logger.warning("Invalid state.json", exc_info=True)
-            return cls()
+            return PersistedState()
 
-    def save(self, path: str = _STATE_FILE) -> None:
+    def save(self, state: PersistedState) -> None:
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(self.model_dump_json(indent=2))
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("w", encoding="utf-8") as f:
+                f.write(state.model_dump_json(indent=2))
         except Exception:
             logger.warning("Failed to write state.json", exc_info=True)

@@ -64,7 +64,6 @@ def test_load_initial_profile_publishes_snapshot_and_is_idempotent(tmp_path: Pat
     assert snapshot is not None
     assert snapshot.revision == 1
     assert snapshot.config == manager.get_config()
-    assert snapshot.config.scenes["day_work"].item_count == 7
     assert manager.get_scene_name("day_work") == "日间工作"
     assert manager.get_scene_name("missing") is None
     assert published == [profile]
@@ -90,7 +89,6 @@ def test_create_initial_profile_validates_persists_and_publishes(tmp_path: Path)
     assert manager.get_profile() == draft
     config = manager.get_config()
     assert config is not None
-    assert config.scenes["day_work"].item_count == 7
     assert manager.get_scene_name("day_work") == "日间工作"
     assert published == [draft]
 
@@ -99,7 +97,7 @@ def test_create_initial_profile_validates_persists_and_publishes(tmp_path: Path)
     reloaded_config = reloaded.get_config()
     assert reloaded.get_profile() == draft
     assert reloaded_config is not None
-    assert reloaded_config.scenes["day_work"].item_count == 7
+    assert reloaded_config.scenes["day_work"].playlist == "WORK"
 
 
 def test_create_initial_profile_rejects_existing_persisted_profile(tmp_path: Path) -> None:
@@ -152,7 +150,6 @@ def test_replace_profile_validates_executable_and_config_without_mutating_snapsh
     after_failed = manager.get_config()
     assert after_failed is not None
     assert after_failed.scenes["day_work"].playlist == "WORK"
-    assert after_failed.scenes["day_work"].item_count == 7
     assert published == [initial]
 
 
@@ -180,7 +177,6 @@ def test_replace_profile_publishes_new_revision_and_survives_listener_error(tmp_
     assert snapshot is not None
     assert snapshot.revision == 2
     assert snapshot.config.scenes["day_work"].playlist == "NEW"
-    assert snapshot.config.scenes["day_work"].item_count == 3
     assert [item.scenes["day_work"].playlist for item in calls] == ["WORK", "NEW"]
     assert any("Profile change listener failed" in record.getMessage() for record in caplog.records)
 

@@ -7,18 +7,26 @@ from typing import Any
 
 from configurations.runtime_models import SchedulerConfig
 from core.evaluators import ActivityEvaluator, Evaluator, SeasonEvaluator, TimeEvaluator, WeatherEvaluator
-from core.models.context import ContextManager
 from core.models.scene import SceneBinding
 from core.models.scheduling import ScheduleResult
 from core.models.selection import Dimension
 from core.runtime.actuator import Actuator
+from core.runtime.context_manager import ContextManager
 from core.runtime.controller import Controller
 from core.runtime.deduce_mode import deduce_mode
 from core.runtime.executor import WEExecutor
 from core.runtime.selector import Selector
 from core.runtime.we_config import WEConfigProber
-from core.sensors import SENSOR_REGISTRY
-from core.state.persisted import PersistedState
+from core.sensors import (
+    CpuSensor,
+    FullscreenSensor,
+    IdleSensor,
+    Sensor,
+    SunTimesSensor,
+    TimeSensor,
+    WeatherSensor,
+    WindowSensor,
+)
 
 logger = logging.getLogger("Tunalo.Runtime")
 
@@ -84,16 +92,6 @@ class Engine:
         if isinstance(weather, dict):
             self.selector.import_state({Dimension.WEATHER.value: weather})
 
-    def save_persisted_state(self) -> None:
-        persisted = PersistedState.load()
-        persisted.engine = self.export_persisted_state()
-        persisted.save()
-
-    def restore_persisted_state(self) -> None:
-        persisted = PersistedState.load()
-        if persisted.engine:
-            self.import_persisted_state(persisted.engine)
-
     def schedule(
         self,
         paused: bool,
@@ -128,14 +126,26 @@ class Engine:
         executor = WEExecutor(config.wallpaper_engine_path)
 
         context_manager = ContextManager()
-        for sensor_cls in SENSOR_REGISTRY:
-            context_manager.register_sensor(sensor_cls.create(config))
+        sensors: list[Sensor] = [
+            WindowSensor(),
+            IdleSensor(),
+            CpuSensor(window=config.disturbance.cpu_sample_window),
+            TimeSensor(),
+        ]
+        if config.disturbance.pause_on_fullscreen:
+            sensors.append(FullscreenSensor())
+        weather_cfg = config.evaluators.weather
+        if weather_cfg.lat is not None and weather_cfg.lon is not None:
+            sensors.append(WeatherSensor(weather_cfg))
+            sensors.append(SunTimesSensor(weather_cfg.lat, weather_cfg.lon))
+        for sensor in sensors:
+            context_manager.register_sensor(sensor)
 
         evaluators: list[Evaluator] = [
             ActivityEvaluator(config.evaluators.activity),
             TimeEvaluator(config.evaluators.time),
             SeasonEvaluator(config.evaluators.season),
-            WeatherEvaluator(config.evaluators.weather),
+            WeatherEvaluator(),
         ]
 
         scene_situations = {scene_id: scene.situation for scene_id, scene in config.scenes.items()}

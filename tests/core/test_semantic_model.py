@@ -11,7 +11,6 @@ from configurations.runtime_models import (
     MatchingConfig,
     SeasonEvaluatorConfig,
     TimeEvaluatorConfig,
-    WeatherEvaluatorConfig,
 )
 from core.evaluators import ActivityEvaluator, SeasonEvaluator, TimeEvaluator, WeatherEvaluator
 from core.models.context import Context, SunTimesData, WeatherData, WindowData
@@ -54,8 +53,8 @@ def replay(evaluator: ActivityEvaluator, processes: list[str]) -> dict[str, floa
 def activity_config() -> ActivityEvaluatorConfig:
     return ActivityEvaluatorConfig(
         matchers=[
-            {"source": "process", "match": "exact", "pattern": "code", "tag": "work"},
-            {"source": "process", "match": "exact", "pattern": "vlc", "tag": "leisure"},
+            {"source": "process", "pattern": "code", "tag": "work"},
+            {"source": "process", "pattern": "vlc", "tag": "leisure"},
         ],
     )
 
@@ -255,7 +254,7 @@ def test_user_window_rules_and_title_priority(process: str, title: str, expected
 
 
 def test_literal_activity_matching_keeps_unicode_casefolding() -> None:
-    config = ActivityEvaluatorConfig(matchers=[{"source": "title", "match": "contains", "pattern": "STRASSE", "tag": "work"}])
+    config = ActivityEvaluatorConfig(matchers=[{"source": "title", "pattern": "STRASSE", "tag": "work"}])
     assert ActivityEvaluator(config).evaluate(observation(title="Straße")).signal_for(Activity.WORK).fit > 0
 
 
@@ -263,12 +262,12 @@ def test_s01_semantics_independent_of_preference_scene_catalog_and_playlists() -
     selectors = [
         Selector(
             {"rain": Situation(weather=[Weather.RAIN])},
-            [ActivityEvaluator(activity_config()), WeatherEvaluator(WeatherEvaluatorConfig())],
+            [ActivityEvaluator(activity_config()), WeatherEvaluator()],
             MatchingConfig(),
         ),
         Selector(
             {"day_work": Situation(activity=[Activity.WORK], time=[TimeOfDay.DAY])},
-            [ActivityEvaluator(activity_config()), WeatherEvaluator(WeatherEvaluatorConfig())],
+            [ActivityEvaluator(activity_config()), WeatherEvaluator()],
             MatchingConfig(preference_tiers=[["activity"], ["weather"]]),
         ),
     ]
@@ -397,7 +396,7 @@ def test_time_uses_sun_times_even_when_weather_has_never_been_available() -> Non
 def test_time_preference_can_select_a_day_scene_without_weather() -> None:
     selector = Selector(
         {"day": Situation(time=[TimeOfDay.DAY]), "night": Situation(time=[TimeOfDay.NIGHT])},
-        [TimeEvaluator(TimeEvaluatorConfig()), WeatherEvaluator(WeatherEvaluatorConfig())],
+        [TimeEvaluator(TimeEvaluatorConfig()), WeatherEvaluator()],
         MatchingConfig(preference_tiers=[["time"]]),
     )
     context = observation(hour=12)
@@ -496,7 +495,7 @@ def test_time_priority_softly_shares_with_season_after_early_sunset() -> None:
 
 
 def test_drizzle_severity_increases_rain_claim_with_full_fit() -> None:
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
     light = evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))).signal_for(Weather.RAIN)
     ordinary = evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.DRIZZLE))).signal_for(Weather.RAIN)
     heavy = evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.DENSE_DRIZZLE))).signal_for(Weather.RAIN)
@@ -505,12 +504,12 @@ def test_drizzle_severity_increases_rain_claim_with_full_fit() -> None:
 
 
 def test_rain_and_storm_severity_increase_claim_with_full_fit() -> None:
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
     rain_types = [WeatherType.LIGHT_RAIN, WeatherType.RAIN, WeatherType.HEAVY_RAIN, WeatherType.VIOLENT_RAIN_SHOWER]
     storm_types = [WeatherType.HEAVY_RAIN, WeatherType.THUNDERSTORM, WeatherType.STRONG_THUNDERSTORM]
 
     rain_evals = [evaluator.evaluate(Context(weather=WeatherData(type=weather_type))) for weather_type in rain_types]
-    storm_evals = [WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=wt))) for wt in storm_types]
+    storm_evals = [WeatherEvaluator().evaluate(Context(weather=WeatherData(type=wt))) for wt in storm_types]
 
     assert all(out.signal_for(Weather.RAIN).fit == 1.0 for out in (*rain_evals, *storm_evals))
     assert all(out.signal_for(Weather.SNOW) == Signal() for out in (*rain_evals, *storm_evals))
@@ -522,7 +521,7 @@ def test_rain_and_storm_severity_increase_claim_with_full_fit() -> None:
 
 
 def test_snow_severity_increases_claim_without_inventing_rain() -> None:
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
     snow_types = [WeatherType.SNOW_GRAINS, WeatherType.LIGHT_SNOW, WeatherType.LIGHT_SNOW_SHOWER, WeatherType.SNOW, WeatherType.HEAVY_SNOW]
     evals = [evaluator.evaluate(Context(weather=WeatherData(type=weather_type))) for weather_type in snow_types]
     claims = [out.signal_for(Weather.SNOW).claim for out in evals]
@@ -534,7 +533,7 @@ def test_snow_severity_increases_claim_without_inventing_rain() -> None:
 
 
 def test_ambient_sky_claims_stay_below_precipitation() -> None:
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
     clear = evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.CLEAR))).signal_for(Weather.CLEAR)
     overcast = evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.OVERCAST))).signal_for(Weather.CLOUDY)
     drizzle = evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.LIGHT_DRIZZLE))).signal_for(Weather.RAIN)
@@ -554,7 +553,7 @@ def test_light_precipitation_dominates_weather_tier_without_hard_zeroing_winter(
             "rain_snow": Situation(weather=[Weather.RAIN, Weather.SNOW]),
             "winter": Situation(season=[Season.WINTER]),
         },
-        [WeatherEvaluator(WeatherEvaluatorConfig()), SeasonEvaluator(SeasonEvaluatorConfig())],
+        [WeatherEvaluator(), SeasonEvaluator(SeasonEvaluatorConfig())],
         MatchingConfig(preference_tiers=[["weather"], ["season"]]),
     )
     context = observation(day=355)
@@ -572,7 +571,7 @@ def test_light_precipitation_dominates_weather_tier_without_hard_zeroing_winter(
 )
 def test_thunderstorm_is_strong_rain_scene_evidence_without_explicit_rain(weather_type: WeatherType) -> None:
     result = fits(
-        WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=weather_type))),
+        WeatherEvaluator().evaluate(Context(weather=WeatherData(type=weather_type))),
         *Weather,
     )
     assert result["rain"] == 1.0
@@ -601,7 +600,7 @@ def test_thunderstorm_rain_scene_receives_weather_budget_alongside_established_w
         {scene: settings.situation for scene, settings in config.scenes.items()},
         [
             ActivityEvaluator(config.evaluators.activity),
-            WeatherEvaluator(config.evaluators.weather),
+            WeatherEvaluator(),
             TimeEvaluator(config.evaluators.time),
             SeasonEvaluator(config.evaluators.season),
         ],
@@ -620,13 +619,13 @@ def test_thunderstorm_rain_scene_receives_weather_budget_alongside_established_w
     [WeatherType.LIGHT_FREEZING_DRIZZLE, WeatherType.DENSE_FREEZING_DRIZZLE, WeatherType.LIGHT_FREEZING_RAIN, WeatherType.HEAVY_FREEZING_RAIN],
 )
 def test_freezing_precipitation_remains_rain_evidence(weather_type: WeatherType) -> None:
-    result = WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=weather_type)))
+    result = WeatherEvaluator().evaluate(Context(weather=WeatherData(type=weather_type)))
     assert result.signal_for(Weather.RAIN).fit > 0
     assert result.signal_for(Weather.SNOW).fit == 0
 
 
 def test_heavier_rain_opposes_clear_and_keeps_cloudy_weakly_opposed() -> None:
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
     moderate = fits(evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.RAIN))), Weather.CLEAR, Weather.CLOUDY)
     violent = fits(evaluator.evaluate(Context(weather=WeatherData(type=WeatherType.VIOLENT_RAIN_SHOWER))), Weather.CLEAR, Weather.CLOUDY)
     assert moderate["clear"] == violent["clear"] == -1.0
@@ -636,7 +635,7 @@ def test_heavier_rain_opposes_clear_and_keeps_cloudy_weakly_opposed() -> None:
 
 def test_sunny_sky_supports_clear_and_opposes_precipitation() -> None:
     result = fits(
-        WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.CLEAR))),
+        WeatherEvaluator().evaluate(Context(weather=WeatherData(type=WeatherType.CLEAR))),
         *Weather,
     )
     assert result["clear"] >= 0.5
@@ -646,7 +645,7 @@ def test_sunny_sky_supports_clear_and_opposes_precipitation() -> None:
 
 def test_overcast_sky_supports_cloudy_but_only_weakly_opposes_clear_and_precipitation() -> None:
     result = fits(
-        WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.OVERCAST))),
+        WeatherEvaluator().evaluate(Context(weather=WeatherData(type=WeatherType.OVERCAST))),
         *Weather,
     )
     assert result["cloudy"] >= 0.5
@@ -654,7 +653,7 @@ def test_overcast_sky_supports_cloudy_but_only_weakly_opposes_clear_and_precipit
 
 
 def test_cloud_cover_changes_clear_and_cloudy_evidence_gradually() -> None:
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
     results = [
         fits(evaluator.evaluate(Context(weather=WeatherData(type=weather_type))), Weather.CLEAR, Weather.CLOUDY)
         for weather_type in [WeatherType.CLEAR, WeatherType.MAINLY_CLEAR, WeatherType.PARTLY_CLOUDY, WeatherType.OVERCAST]
@@ -664,7 +663,7 @@ def test_cloud_cover_changes_clear_and_cloudy_evidence_gradually() -> None:
 
 
 def test_fog_is_known_but_neutral_weather() -> None:
-    result = WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=WeatherData(type=WeatherType.FOG)))
+    result = WeatherEvaluator().evaluate(Context(weather=WeatherData(type=WeatherType.FOG)))
     assert result.signals == {}
     assert result.details.available and result.details.mapped
 
@@ -674,7 +673,7 @@ def test_fog_is_known_but_neutral_weather() -> None:
     [(None, False), (WeatherData(), False), (WeatherData(type=WeatherType.UNKNOWN), True)],
 )
 def test_missing_or_unrecognized_weather_has_no_evidence(weather: WeatherData | None, available: bool) -> None:
-    result = WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(Context(weather=weather))
+    result = WeatherEvaluator().evaluate(Context(weather=weather))
     assert result.signals == {}
     assert not result.details.mapped
     assert result.details.available is available
@@ -688,7 +687,7 @@ def established_work_selection(weather_type: WeatherType) -> Selection:
             "night_work": Situation(activity=[Activity.WORK], weather=[Weather.CLOUDY]),
             "rain": Situation(activity=[Activity.WORK], weather=[Weather.RAIN]),
         },
-        [ActivityEvaluator(activity_config()), WeatherEvaluator(WeatherEvaluatorConfig())],
+        [ActivityEvaluator(activity_config()), WeatherEvaluator()],
         MatchingConfig(preference_tiers=[["activity"]]),
     )
     context = Context(window=WindowData(process="code.exe"), weather=WeatherData(type=weather_type))
@@ -722,7 +721,7 @@ def test_overcast_suppresses_clear_work_and_rain_work_even_when_activity_has_pri
 
 def test_weather_habituation_stays_fresh_early_then_softens_and_stabilizes_next_day() -> None:
     base = datetime(2026, 12, 18, 9, 0)
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
 
     fresh = evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN)
     still_fresh = evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=4)).signal_for(Weather.RAIN)
@@ -738,8 +737,8 @@ def test_weather_habituation_stays_fresh_early_then_softens_and_stabilizes_next_
 
 def test_weather_habituation_softens_light_drizzle_proportionally_more_than_heavy_rain() -> None:
     base = datetime(2026, 12, 18, 9, 0)
-    drizzle = WeatherEvaluator(WeatherEvaluatorConfig())
-    heavy = WeatherEvaluator(WeatherEvaluatorConfig())
+    drizzle = WeatherEvaluator()
+    heavy = WeatherEvaluator()
 
     d_fresh = drizzle.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN).claim
     d_aged = drizzle.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=24)).signal_for(Weather.RAIN).claim
@@ -751,10 +750,8 @@ def test_weather_habituation_softens_light_drizzle_proportionally_more_than_heav
 
 def test_weather_habituation_refreshes_on_upgrade_without_ping_pong_reset() -> None:
     base = datetime(2026, 12, 18, 9, 0)
-    fresh_drizzle = (
-        WeatherEvaluator(WeatherEvaluatorConfig()).evaluate(weather_observation(WeatherType.DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN)
-    )
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    fresh_drizzle = WeatherEvaluator().evaluate(weather_observation(WeatherType.DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN)
+    evaluator = WeatherEvaluator()
 
     evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
     evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=24))
@@ -768,12 +765,8 @@ def test_weather_habituation_refreshes_on_upgrade_without_ping_pong_reset() -> N
 
 def test_weather_habituation_survives_brief_dry_fog_and_missing_observations() -> None:
     base = datetime(2026, 12, 18, 9, 0)
-    fresh = (
-        WeatherEvaluator(WeatherEvaluatorConfig())
-        .evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
-        .signal_for(Weather.RAIN)
-    )
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    fresh = WeatherEvaluator().evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN)
+    evaluator = WeatherEvaluator()
 
     evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
     evaluator.evaluate(weather_observation(WeatherType.OVERCAST, base=base, hours=2))
@@ -785,12 +778,8 @@ def test_weather_habituation_survives_brief_dry_fog_and_missing_observations() -
 
 def test_weather_habituation_resets_after_sustained_dry_weather() -> None:
     base = datetime(2026, 12, 18, 9, 0)
-    fresh = (
-        WeatherEvaluator(WeatherEvaluatorConfig())
-        .evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
-        .signal_for(Weather.RAIN)
-    )
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    fresh = WeatherEvaluator().evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN)
+    evaluator = WeatherEvaluator()
 
     evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
     evaluator.evaluate(weather_observation(WeatherType.CLEAR, base=base, hours=10))
@@ -801,11 +790,11 @@ def test_weather_habituation_resets_after_sustained_dry_weather() -> None:
 
 def test_weather_habituation_preserves_streak_across_overnight_state_transfer() -> None:
     base = datetime(2026, 12, 18, 9, 0)
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    evaluator = WeatherEvaluator()
     evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
     before = evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=7)).signal_for(Weather.RAIN)
 
-    restored = WeatherEvaluator(WeatherEvaluatorConfig())
+    restored = WeatherEvaluator()
     restored.import_state(evaluator.export_state())
     after = restored.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=19)).signal_for(Weather.RAIN)
     assert 0.0 < after.claim < before.claim
@@ -813,13 +802,62 @@ def test_weather_habituation_preserves_streak_across_overnight_state_transfer() 
 
 def test_weather_habituation_resets_after_long_unobserved_gap() -> None:
     base = datetime(2026, 12, 18, 9, 0)
-    fresh = (
-        WeatherEvaluator(WeatherEvaluatorConfig())
-        .evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
-        .signal_for(Weather.RAIN)
-    )
-    evaluator = WeatherEvaluator(WeatherEvaluatorConfig())
+    fresh = WeatherEvaluator().evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN)
+    evaluator = WeatherEvaluator()
     evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
 
     after_gap = evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=25)).signal_for(Weather.RAIN)
     assert after_gap.claim == pytest.approx(fresh.claim)
+
+
+def test_activity_evaluator_prefers_longer_title_then_earlier_declaration_and_strips_uppercase_exe() -> None:
+    evaluator = ActivityEvaluator(
+        ActivityEvaluatorConfig(
+            matchers=[
+                {"source": "title", "pattern": "Git", "tag": "leisure"},
+                {"source": "title", "pattern": "GitHub", "tag": "work"},
+                {"source": "title", "pattern": "Focus", "tag": "work"},
+                {"source": "title", "pattern": "Break", "tag": "leisure"},
+                {"source": "process", "pattern": "CODE.EXE", "tag": "work"},
+            ]
+        )
+    )
+
+    longer = evaluator.evaluate(observation(process="chrome.exe", title="GitHub PR"))
+    assert longer.details is not None
+    assert (longer.details.matched_rule, longer.details.matched_tag) == ("GitHub", "work")
+
+    tie = evaluator.evaluate(observation(process="chrome.exe", title="Focus Break"))
+    assert tie.details is not None
+    assert (tie.details.matched_rule, tie.details.matched_tag) == ("Focus", "work")
+
+    upper_exe = evaluator.evaluate(observation(process="CODE.EXE", title="editor"))
+    assert upper_exe.details is not None
+    assert (upper_exe.details.matched_rule, upper_exe.details.matched_tag) == ("CODE.EXE", "work")
+
+
+def test_weather_evaluator_export_empty_and_import_rejects_invalid_values() -> None:
+    evaluator = WeatherEvaluator()
+    assert evaluator.export_state() == {}
+
+    for bad_state in (
+        {"fresh_since": True, "peak_claim": 0.9, "last_precip_ts": 1.0},
+        {"fresh_since": "100", "peak_claim": 0.9, "last_precip_ts": 1.0},
+        {"fresh_since": float("nan"), "peak_claim": 0.9, "last_precip_ts": 1.0},
+        {"fresh_since": float("inf"), "peak_claim": 0.9, "last_precip_ts": 1.0},
+        {"peak_claim": 0.9, "last_precip_ts": 1.0},
+    ):
+        evaluator.import_state(bad_state)
+        assert evaluator.export_state() == {}
+
+
+def test_weather_evaluator_resets_after_single_dry_tick_once_dry_window_expires() -> None:
+    base = datetime(2026, 12, 18, 9, 0)
+    fresh = WeatherEvaluator().evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0)).signal_for(Weather.RAIN)
+    evaluator = WeatherEvaluator()
+
+    evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=0))
+    evaluator.evaluate(weather_observation(WeatherType.CLEAR, base=base, hours=10))
+    restarted = evaluator.evaluate(weather_observation(WeatherType.LIGHT_DRIZZLE, base=base, hours=16)).signal_for(Weather.RAIN)
+
+    assert restarted.claim == pytest.approx(fresh.claim)

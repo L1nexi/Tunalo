@@ -3,7 +3,6 @@ from __future__ import annotations
 import ctypes
 import logging
 
-from configurations.runtime_models import SchedulerConfig
 from core.sensors.base import Sensor
 
 logger = logging.getLogger("Tunalo.Sensor")
@@ -28,10 +27,3 @@ class FullscreenSensor(Sensor):
         except Exception as e:
             logger.warning("FullscreenSensor collect failed: %s", e)
             return False
-
-    @classmethod
-    def create(cls, config: SchedulerConfig) -> FullscreenSensor | None:
-        """Return a new instance only when fullscreen-defer is enabled."""
-        if not config.disturbance.pause_on_fullscreen:
-            return None
-        return cls()

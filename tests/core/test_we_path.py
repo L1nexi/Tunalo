@@ -18,22 +18,31 @@ def test_configured_wallpaper_engine_executable_is_validated(tmp_path: Path) -> 
     assert validate_wallpaper_engine_path(str(executable)) == str(executable)
 
 
-def test_missing_or_empty_configured_wallpaper_engine_executable_is_rejected() -> None:
-    assert validate_wallpaper_engine_path(r"Z:\missing\wallpaper64.exe") is None
+def test_missing_or_empty_configured_wallpaper_engine_executable_is_rejected(tmp_path: Path) -> None:
+    assert validate_wallpaper_engine_path(str(tmp_path / "missing" / "wallpaper64.exe")) is None
     assert validate_wallpaper_engine_path("") is None
 
 
-def test_detect_wallpaper_engine_path_finds_executable_in_steam_library(
+def test_detect_wallpaper_engine_path_parses_library_folders_vdf(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    we_dir = tmp_path / "steamapps" / "common" / "wallpaper_engine"
+    steam_dir = tmp_path / "steam"
+    vdf_dir = steam_dir / "steamapps"
+    vdf_dir.mkdir(parents=True)
+    second_lib = tmp_path / "library"
+    we_dir = second_lib / "steamapps" / "common" / "wallpaper_engine"
     we_dir.mkdir(parents=True)
     executable = we_dir / "wallpaper64.exe"
     executable.write_text("fake", encoding="utf-8")
 
-    monkeypatch.setattr("core.runtime.we_path._steam_install_path", lambda: str(tmp_path))
-    monkeypatch.setattr("core.runtime.we_path._parse_library_folders", lambda _steam: [str(tmp_path)])
+    escaped_lib = str(second_lib).replace("\\", "\\\\")
+    (vdf_dir / "libraryfolders.vdf").write_text(
+        f'"libraryfolders"\n{{\n\t"1"\n\t{{\n\t\t"path"\t\t"{escaped_lib}"\n\t}}\n}}\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr("core.runtime.we_path._steam_install_path", lambda: str(steam_dir))
 
     assert detect_wallpaper_engine_path() == str(executable)
 
